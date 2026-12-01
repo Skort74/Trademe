@@ -1,5 +1,10 @@
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import "./TradeMeHome.css";
+import { getPublishedProducts, STORE_EVENT } from "./utils/adminStore";
+import { useUnreadChatCount } from "./utils/chat";
+
+// Produk bawaan beranda. Sumber utamanya sekarang database (barang dengan kode 1..6, milik Budi);
+// daftar ini hanya cadangan bila data dari server belum pernah termuat (mis. backend mati).
 
 const ALL_PRODUCTS = [
   {
@@ -82,32 +87,6 @@ const ALL_PRODUCTS = [
     catType: "Dekorasi",
     priceRange: "< Rp250.000",
   },
-  {
-    id: 7,
-    title: "Set Piring Keramik Antik (12 pcs)",
-    category: "Donasi",
-    priceText: "Donasi Gratis",
-    price: 0,
-    isExchange: false,
-    location: "Wonocolo",
-    condition: "Sangat baik",
-    image: "/images/meja-jati.jpg",
-    catType: "Peralatan",
-    priceRange: "< Rp250.000",
-  },
-  {
-    id: 8,
-    title: "Rak Buku Kayu Pinus Rustic",
-    category: "Donasi",
-    priceText: "Donasi Gratis",
-    price: 0,
-    isExchange: false,
-    location: "Sawahan",
-    condition: "Baik",
-    image: "/images/hero-antique.jpg",
-    catType: "Furnitur",
-    priceRange: "< Rp250.000",
-  },
 ];
 
 export default function TradeMeHome({
@@ -126,6 +105,16 @@ export default function TradeMeHome({
   const [favorites, setFavorites] = useState({});
   const [activeDropdown, setActiveDropdown] = useState(null);
   const [showProfileMenu, setShowProfileMenu] = useState(false);
+  const [showSideMenu, setShowSideMenu] = useState(false);
+  const unreadChat = useUnreadChatCount(currentUser);
+
+  // Tutup menu hamburger dengan tombol Escape
+  useEffect(() => {
+    if (!showSideMenu) return undefined;
+    const onKey = (e) => e.key === "Escape" && setShowSideMenu(false);
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [showSideMenu]);
 
   const toggleFavorite = (id) => {
     setFavorites((prev) => ({
@@ -138,8 +127,21 @@ export default function TradeMeHome({
     setActiveDropdown(activeDropdown === name ? null : name);
   };
 
+  // Barang unggahan yang disetujui admin; diperbarui saat admin mengubah kurasi (tab ini / tab lain)
+  const [uploadedProducts, setUploadedProducts] = useState(getPublishedProducts);
+  useEffect(() => {
+    const refresh = () => setUploadedProducts(getPublishedProducts());
+    window.addEventListener(STORE_EVENT, refresh);
+    window.addEventListener("storage", refresh);
+    return () => {
+      window.removeEventListener(STORE_EVENT, refresh);
+      window.removeEventListener("storage", refresh);
+    };
+  }, []);
+
   const filteredItems = useMemo(() => {
-    return ALL_PRODUCTS.filter((item) => {
+    const fromServer = uploadedProducts.some((p) => typeof p.id === "number");
+    return [...uploadedProducts, ...(fromServer ? [] : ALL_PRODUCTS)].filter((item) => {
       // Tab filter
       if (activeTab !== "Semua" && item.category !== activeTab) {
         return false;
@@ -171,6 +173,7 @@ export default function TradeMeHome({
       return true;
     });
   }, [
+    uploadedProducts,
     activeTab,
     searchQuery,
     selectedCategory,
@@ -246,6 +249,9 @@ export default function TradeMeHome({
               <span>Unggah Barang</span>
             </button>
 
+            {/* Chat & Profil: muncul di kiri hamburger saat menu dibuka */}
+            {showSideMenu && (
+            <div id="tm-nav-menu" className="tm-nav-reveal">
             {/* Chat with notification */}
             <div
               className="tm-nav-link cursor-pointer"
@@ -263,7 +269,11 @@ export default function TradeMeHome({
               >
                 <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
               </svg>
-              <span className="tm-badge-notification">2</span>
+              {unreadChat > 0 && (
+                <span className="tm-badge-notification" aria-label={`${unreadChat} chat belum dibaca`}>
+                  {unreadChat > 99 ? "99+" : unreadChat}
+                </span>
+              )}
               <span className="tm-nav-text">Chat</span>
             </div>
 
@@ -339,13 +349,19 @@ export default function TradeMeHome({
                 </div>
               )}
             </div>
+            </div>
+            )}
 
             {/* Hamburger Menu */}
             <button
-              aria-label="Menu"
+              aria-label={showSideMenu ? "Tutup menu" : "Buka menu"}
+              aria-expanded={showSideMenu}
+              aria-controls="tm-nav-menu"
               className="tm-menu-toggle"
               onClick={(e) => {
                 e.stopPropagation();
+                setShowProfileMenu(false);
+                setShowSideMenu((open) => !open);
               }}
             >
               <svg
@@ -358,7 +374,7 @@ export default function TradeMeHome({
                 strokeLinecap="round"
                 strokeLinejoin="round"
               >
-                <path d="M4 6.5h16M4 12h16M4 17.5h16" />
+                {showSideMenu ? <path d="M6 6l12 12M18 6L6 18" /> : <path d="M4 6.5h16M4 12h16M4 17.5h16" />}
               </svg>
             </button>
           </div>
@@ -832,6 +848,9 @@ export default function TradeMeHome({
                           </span>
                         )}
                       </div>
+                      {item.status && (
+                        <p className="text-xs font-semibold text-[#2F7D5B] mt-1">{item.status}</p>
+                      )}
                     </div>
 
                     {/* Card Footer */}

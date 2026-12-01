@@ -14,6 +14,14 @@ from routes.lelang import lelang_bp
 from routes.negosiasi import negosiasi_bp
 from routes.admin import admin_bp
 from routes.config import config_bp
+from routes.items import items_bp
+from routes.orders import orders_bp
+from routes.offers import offers_bp
+from routes.chats import chats_bp
+from routes.swaps import swaps_bp
+from routes.accounts import accounts_bp
+from routes.donation_records import donation_records_bp
+from routes.auctions import auctions_bp
 
 app = Flask(__name__)
 CORS(app)
@@ -39,6 +47,14 @@ app.register_blueprint(lelang_bp)
 app.register_blueprint(negosiasi_bp)
 app.register_blueprint(admin_bp)
 app.register_blueprint(config_bp)
+app.register_blueprint(items_bp)
+app.register_blueprint(orders_bp)
+app.register_blueprint(offers_bp)
+app.register_blueprint(chats_bp)
+app.register_blueprint(swaps_bp)
+app.register_blueprint(accounts_bp)
+app.register_blueprint(donation_records_bp)
+app.register_blueprint(auctions_bp)
 
 app.config["MAX_CONTENT_LENGTH"] = 5 * 1024 * 1024
 

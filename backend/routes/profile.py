@@ -89,7 +89,8 @@ def update_profile():
             "message": "Request harus berupa JSON",
         }), 400
 
-    allowed_fields = {"nama", "no_hp", "alamat"}
+    # foto_profil hanya boleh null (hapus foto); unggah foto lewat /api/profile/photo
+    allowed_fields = {"nama", "no_hp", "alamat", "foto_profil"}
     if not body or not set(body.keys()).issubset(allowed_fields):
         return jsonify({
             "status": "error",
@@ -134,6 +135,14 @@ def update_profile():
                 "message": "Alamat harus berupa teks",
             }), 400
         updates["alamat"] = alamat.strip() or None if alamat else None
+
+    if "foto_profil" in body:
+        if body["foto_profil"] is not None:
+            return jsonify({
+                "status": "error",
+                "message": "Gunakan /api/profile/photo untuk mengunggah foto",
+            }), 400
+        updates["foto_profil"] = None
 
     connection = None
     cursor = None

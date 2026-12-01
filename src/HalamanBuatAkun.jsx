@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { registerUser } from "./utils/auth";
+import { registerUser, registerAccount } from "./utils/auth";
 
 export default function HalamanBuatAkun({
   onNavigate,
@@ -20,7 +20,7 @@ export default function HalamanBuatAkun({
     }
   }, [initialEmail]);
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setErrorMsg("");
     setSuccessMsg("");
@@ -59,34 +59,32 @@ export default function HalamanBuatAkun({
 
     setIsLoading(true);
 
+    const result = await registerAccount({
+      fullName: cleanName,
+      email: cleanEmail,
+      password: password,
+    });
+    setIsLoading(false);
+
+    if (!result.success) {
+      setErrorMsg(result.message);
+      return;
+    }
+
+    setSuccessMsg("Akun berhasil dibuat! Mengalihkan ke halaman login...");
+
+    // Tunggu sejenak lalu arahkan kembali ke Login dengan prefill email & pesan panduan
     setTimeout(() => {
-      setIsLoading(false);
-      const result = registerUser({
-        fullName: cleanName,
-        email: cleanEmail,
-        password: password,
-      });
-
-      if (!result.success) {
-        setErrorMsg(result.message);
-        return;
+      if (onRegisterSuccess) {
+        onRegisterSuccess(result.user);
       }
-
-      setSuccessMsg("Akun berhasil dibuat! Mengalihkan ke halaman login...");
-
-      // Tunggu sejenak lalu arahkan kembali ke Login dengan prefill email & pesan panduan
-      setTimeout(() => {
-        if (onRegisterSuccess) {
-          onRegisterSuccess(result.user);
-        }
-        if (onNavigate) {
-          onNavigate("login", {
-            initialEmail: cleanEmail,
-            initialNotice: `Akun "${cleanEmail}" berhasil didaftarkan! Silakan masukkan kata sandi untuk masuk.`,
-          });
-        }
-      }, 900);
-    }, 600);
+      if (onNavigate) {
+        onNavigate("login", {
+          initialEmail: cleanEmail,
+          initialNotice: `Akun "${cleanEmail}" berhasil didaftarkan! Silakan masukkan kata sandi untuk masuk.`,
+        });
+      }
+    }, 900);
   };
 
   const handleGoogleRegister = () => {

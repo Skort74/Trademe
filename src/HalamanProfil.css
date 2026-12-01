@@ -303,6 +303,14 @@
   letter-spacing: -0.025em;
 }
 
+.tp-section-desc {
+  margin: 6px 0 0;
+  max-width: 560px;
+  color: #6b7a72;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
 .tp-section-upload { min-height: 38px; font-size: 12px; }
 
 .tp-table-wrap { overflow-x: auto; }
@@ -350,6 +358,11 @@
   background: #dfeee5;
   font-size: 10px;
   font-weight: 700;
+}
+
+.tp-status-waiting {
+  color: #92400e;
+  background: #fef3c7;
 }
 
 .tp-row-actions { display: flex; gap: 6px; }

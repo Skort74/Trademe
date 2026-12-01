@@ -11,7 +11,7 @@ import { compressImage } from "./utils/image";
 const TYPES = [
   {
     id: "Jual",
-    desc: "Jual barang dengan harga tetap",
+    desc: "Jual dengan harga tetap atau bisa nego",
   },
   {
     id: "Tukar",
@@ -106,6 +106,7 @@ export default function UnggahBarang({
     condition: "",
     description: "",
     price: "",
+    negotiable: false,
     recipient: params.get("penerima") || "",
     location: "",
   });
@@ -302,7 +303,7 @@ export default function UnggahBarang({
           ? Number(form.price.replace(/\D/g, ""))
           : form.price;
 
-      const item = addAdminItem({
+      const item = await addAdminItem({
         barang: form.name.trim(),
         pemilik: currentUser?.fullName || currentUser?.username || "Tamu",
         pemilikId: currentUser?.username || null,
@@ -314,6 +315,7 @@ export default function UnggahBarang({
         lokasi: form.location.trim(),
         penerima: type === "Donasi" ? form.recipient.trim() : "",
         harga: price,
+        nego: type === "Jual" && form.negotiable,
         image,
         catatan: "",
       });
@@ -409,7 +411,22 @@ export default function UnggahBarang({
           })}
         </div>
 
-        {/* FORM */}
+        {/* DONASI: diarahkan ke halaman Donasi agar memilih penerima terverifikasi */}
+        {type === "Donasi" ? (
+          <div className="rounded-2xl border border-gray-200 bg-white p-6 shadow-sm md:p-8 text-center">
+            <h2 className="text-lg font-bold text-gray-900">Donasi dilakukan lewat halaman Donasi</h2>
+            <p className="mx-auto mt-2 max-w-md text-sm text-gray-500">
+              Supaya barangmu sampai ke yayasan atau penerima yang sudah diverifikasi, pilih penerimanya dulu di halaman Donasi, lalu lanjutkan mengisi detail barang dari sana.
+            </p>
+            <button
+              type="button"
+              onClick={() => onNavigate && onNavigate("donasi")}
+              className="mt-5 inline-flex items-center justify-center rounded-xl bg-[#2F7D5B] px-6 py-3 text-sm font-bold text-white transition hover:bg-[#25664a]"
+            >
+              Ke Halaman Donasi
+            </button>
+          </div>
+        ) : (
         <form
           onSubmit={handleSubmit}
           className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm md:p-6"
@@ -667,6 +684,27 @@ export default function UnggahBarang({
                 </Field>
               )}
 
+              {/* OPSI NEGO (khusus Jual) */}
+              {type === "Jual" && (
+                <label className="flex items-start gap-3 rounded-xl border border-gray-200 px-3.5 py-3 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={form.negotiable}
+                    onChange={(e) => {
+                      setForm((prev) => ({ ...prev, negotiable: e.target.checked }));
+                      setPublishedItem(null);
+                    }}
+                    className="mt-0.5 h-4 w-4 accent-emerald-600"
+                  />
+                  <span>
+                    <span className="block text-sm font-semibold text-gray-900">Bisa nego</span>
+                    <span className="block text-[11px] text-gray-500">
+                      Barang tampil dengan label "Buka Penawaran" dan pembeli bisa menawar harga. Jika tidak dicentang, pembeli hanya bisa Beli Sekarang.
+                    </span>
+                  </span>
+                </label>
+              )}
+
               {/* YAYASAN PENERIMA */}
               {type === "Donasi" && (
                 <Field label="Yayasan penerima">
@@ -710,6 +748,7 @@ export default function UnggahBarang({
 
           </div>
         </form>
+        )}
 
       </main>
 

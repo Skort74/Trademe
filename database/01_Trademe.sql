@@ -78,7 +78,7 @@ CREATE TABLE `barang` (
 
 LOCK TABLES `barang` WRITE;
 /*!40000 ALTER TABLE `barang` DISABLE KEYS */;
-INSERT INTO `barang` VALUES (1,1,1,'Laptop Bekas','Laptop masih berfungsi dengan baik','Bekas - Baik',4500000.00,'Surabaya',NULL,'jual','tersedia','disetujui');
+-- (data contoh barang dihapus: tidak sesuai skema & tidak dipakai frontend; diganti data uji)
 /*!40000 ALTER TABLE `barang` ENABLE KEYS */;
 UNLOCK TABLES;
 
@@ -271,7 +271,7 @@ CREATE TABLE `pembayaran` (
 
 LOCK TABLES `pembayaran` WRITE;
 /*!40000 ALTER TABLE `pembayaran` DISABLE KEYS */;
-INSERT INTO `pembayaran` VALUES (1,1,4500000.00,'Transfer','bukti_transfer_001.jpg','terverifikasi','2026-10-06 19:05:32');
+-- (data contoh pembayaran dihapus: tidak sesuai skema & tidak dipakai frontend; diganti data uji)
 /*!40000 ALTER TABLE `pembayaran` ENABLE KEYS */;
 UNLOCK TABLES;
 
@@ -366,7 +366,7 @@ CREATE TABLE `transaksi` (
 
 LOCK TABLES `transaksi` WRITE;
 /*!40000 ALTER TABLE `transaksi` DISABLE KEYS */;
-INSERT INTO `transaksi` VALUES (1,1,1,2,'Transfer','2026-10-06 19:05:23','menunggu_verifikasi'),(2,1,1,2,'Transfer','2026-10-06 19:05:25','menunggu_verifikasi');
+-- (data contoh transaksi dihapus: tidak sesuai skema & tidak dipakai frontend; diganti data uji)
 /*!40000 ALTER TABLE `transaksi` ENABLE KEYS */;
 UNLOCK TABLES;
 
@@ -400,7 +400,7 @@ CREATE TABLE `user` (
 
 LOCK TABLES `user` WRITE;
 /*!40000 ALTER TABLE `user` DISABLE KEYS */;
-INSERT INTO `user` VALUES 
+INSERT INTO `user` (`user_id`,`nama`,`email`,`password`,`no_hp`,`alamat`,`role`,`foto_profil`,`tanggal_daftar`) VALUES 
 (1,'Budi Santoso','budi@gmail.com','123456','081234567890','Surabaya','pengguna',NULL,'2026-10-06 19:04:49'),
 (2,'Andi Pratama','andi@gmail.com','123456','081234567891','Surabaya','pengguna',NULL,'2026-10-06 19:04:49'),
 (3,'Siti Rahma','siti@gmail.com','123456','081234567892','Sidoarjo','pengguna',NULL,'2026-10-06 19:04:49'),

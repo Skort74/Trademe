@@ -114,6 +114,13 @@ export default function BarangDetailModal({
             </div>
           )}
 
+          {(item.catatan || item.note) && (
+            <div className="mt-4 rounded-xl border border-[#FDE68A] bg-[#FFFBEB] p-3">
+              <p className="mb-1 text-[11px] font-bold text-[#92400E]">Catatan dari admin</p>
+              <p className="whitespace-pre-wrap text-xs leading-relaxed text-[#1F2A24]">{item.catatan || item.note}</p>
+            </div>
+          )}
+
           {children}
         </div>
 
