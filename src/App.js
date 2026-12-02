@@ -22,7 +22,7 @@ import {
 
 export default function App() {
   const [currentPage, setCurrentPage] = useState(() => {
-    return window.location.pathname === "/unggah" ? "unggah" : "login";
+    return window.location.pathname === "/unggah" ? "unggah" : "home";
   });
 
   const [currentUser, setCurrentUser] = useState(() => getCurrentSession());

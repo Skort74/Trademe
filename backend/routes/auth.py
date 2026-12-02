@@ -6,6 +6,8 @@ import jwt
 from flask import Blueprint, jsonify, request, g
 from routes.auth_utils import token_required
 import requests
+from google.oauth2 import id_token
+from google.auth.transport import requests as google_requests
 from werkzeug.security import (
     check_password_hash,
     generate_password_hash,
@@ -603,6 +605,105 @@ def reset_password():
             connection.close()
 
 # ---------------------------------------------------------------------------
-# Added imports for Google Auth
+# POST /api/auth/google – Login atau Register via Google OAuth
 # ---------------------------------------------------------------------------
-import requests
+@auth_bp.post("/api/auth/google")
+def google_auth():
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        return jsonify({"status": "error", "message": "Request harus berupa JSON"}), 400
+
+    token = body.get("token")
+    if not token or not isinstance(token, str):
+        return jsonify({"status": "error", "message": "Token Google wajib disertakan"}), 400
+
+    try:
+        idinfo = id_token.verify_oauth2_token(token, google_requests.Request())
+        email = idinfo.get("email")
+        if not email:
+            return jsonify({"status": "error", "message": "Email tidak ditemukan dalam token Google"}), 400
+        
+        email = email.strip().lower()
+        nama = idinfo.get("name") or email.split("@")[0]
+        google_id = idinfo.get("sub")
+    except ValueError:
+        return jsonify({"status": "error", "message": "Token Google tidak valid"}), 401
+    except Exception as e:
+        logger.exception("Verifikasi token Google gagal")
+        return jsonify({"status": "error", "message": f"Verifikasi Google gagal: {str(e)}"}), 401
+
+    connection = None
+    cursor = None
+    try:
+        connection = get_db_connection()
+        cursor = connection.cursor(dictionary=True)
+
+        cursor.execute(
+            """
+            SELECT user_id, nama, email, role, google_id, provider
+            FROM `user`
+            WHERE google_id = %s OR email = %s
+            LIMIT 1
+            """,
+            (google_id, email),
+        )
+        user = cursor.fetchone()
+
+        if user:
+            if not user.get("google_id") and google_id:
+                cursor.execute(
+                    "UPDATE `user` SET google_id = %s, provider = 'google' WHERE user_id = %s",
+                    (google_id, user["user_id"])
+                )
+                connection.commit()
+            user_id = user["user_id"]
+            user_name = user["nama"]
+            user_role = user["role"]
+        else:
+            dummy_password_hash = generate_password_hash(uuid.uuid4().hex)
+            cursor.execute(
+                """
+                INSERT INTO `user` (nama, email, password, role, google_id, provider)
+                VALUES (%s, %s, %s, 'pengguna', %s, 'google')
+                """,
+                (nama, email, dummy_password_hash, google_id),
+            )
+            user_id = cursor.lastrowid
+            connection.commit()
+            user_name = nama
+            user_role = "pengguna"
+
+        token_jwt = create_access_token(
+            user_id,
+            email,
+            user_role,
+            "user",
+        )
+
+        return jsonify({
+            "status": "success",
+            "message": "Login Google berhasil",
+            "access_token": token_jwt,
+            "token_type": "Bearer",
+            "expires_in": int(os.getenv("JWT_ACCESS_TOKEN_MINUTES", "15")) * 60,
+            "data": {
+                "id": user_id,
+                "nama": user_name,
+                "email": email,
+                "role": user_role,
+            },
+        }), 200
+
+    except Exception:
+        if connection:
+            connection.rollback()
+        logger.exception("Gagal memproses autentikasi Google")
+        return jsonify({
+            "status": "error",
+            "message": "Terjadi kesalahan sistem saat login dengan Google"
+        }), 500
+    finally:
+        if cursor:
+            cursor.close()
+        if connection and connection.is_connected():
+            connection.close()

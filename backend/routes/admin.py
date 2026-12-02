@@ -5,8 +5,9 @@ from routes.auth_utils import admin_required
 admin_bp = Blueprint("admin", __name__)
 
 # ---------------------------------------------------------------------------
-# GET /api/admin/dashboard (Statistik Ringkas)
+# GET /api/admin/dashboard-summary & /api/admin/dashboard (Statistik Ringkas)
 # ---------------------------------------------------------------------------
+@admin_bp.get('/api/admin/dashboard-summary')
 @admin_bp.get('/api/admin/dashboard')
 @admin_required
 def get_dashboard_stats():
@@ -24,6 +25,10 @@ def get_dashboard_stats():
         cursor.execute("SELECT COUNT(*) AS total FROM barang")
         total_barang = cursor.fetchone()['total']
 
+        # Hitung total transaksi
+        cursor.execute("SELECT COUNT(*) AS total FROM transaksi")
+        total_transaksi = cursor.fetchone()['total']
+
         # Hitung barang yang menunggu verifikasi (pending)
         cursor.execute("SELECT COUNT(*) AS total FROM barang WHERE status_verifikasi = 'pending'")
         pending_barang = cursor.fetchone()['total']
@@ -32,7 +37,10 @@ def get_dashboard_stats():
         cursor.execute("SELECT COUNT(*) AS total FROM transaksi WHERE status_transaksi = 'menunggu_verifikasi'")
         pending_transaksi = cursor.fetchone()['total']
 
-        # Hitung pengajuan donasi yang pending
+        # Hitung total donasi & pengajuan donasi yang pending
+        cursor.execute("SELECT COUNT(*) AS total FROM donasi")
+        total_donasi = cursor.fetchone()['total']
+
         cursor.execute("SELECT COUNT(*) AS total FROM pengajuan_donasi WHERE status_verifikasi = 'pending'")
         pending_donasi = cursor.fetchone()['total']
 
@@ -41,8 +49,11 @@ def get_dashboard_stats():
             "data": {
                 "total_users": total_users,
                 "total_barang": total_barang,
+                "total_transaksi": total_transaksi,
                 "pending_barang": pending_barang,
                 "pending_transaksi": pending_transaksi,
+                "pending_verifikasi": pending_transaksi,
+                "total_donasi": total_donasi,
                 "pending_donasi": pending_donasi
             }
         }), 200

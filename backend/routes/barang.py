@@ -77,7 +77,7 @@ def get_barang():
             "kondisi": "b.kondisi",
             "tipe_transaksi": "b.tipe_transaksi",
             "status_barang": "b.status_barang",
-            "status_verifikasi": "b.status_verifikasi",
+            "status_barang": "b.status_barang",
             "pemilik_id": "b.pemilik_id",
             "lokasi": "b.lokasi"
         }
@@ -166,7 +166,7 @@ def get_barang():
                 b.foto_barang,
                 b.tipe_transaksi,
                 b.status_barang,
-                b.status_verifikasi
+                b.status_barang
             FROM barang b
             JOIN kategori k ON b.kategori_id = k.kategori_id
             JOIN user u ON b.pemilik_id = u.user_id
@@ -229,7 +229,7 @@ def get_detail_barang(barang_id):
                 b.foto_barang,
                 b.tipe_transaksi,
                 b.status_barang,
-                b.status_verifikasi
+                b.status_barang
             FROM barang b
             JOIN kategori k
                 ON b.kategori_id = k.kategori_id
@@ -417,7 +417,7 @@ def tambah_barang():
                 foto_barang,
                 tipe_transaksi,
                 status_barang,
-                status_verifikasi
+                status_barang
             )
             VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """, (
@@ -452,7 +452,7 @@ def tambah_barang():
                 "foto_barang": foto_barang,
                 "tipe_transaksi": tipe_transaksi,
                 "status_barang": "pending",
-                "status_verifikasi": "pending"
+                "status_barang": "pending"
             }
         }), 201
 
@@ -846,7 +846,7 @@ def upload_barang_photo(barang_id):
 def approve_barang(barang_id):
     """Approve a barang pending verification.
     Changes:
-        status_verifikasi -> 'disetujui'
+        status_barang -> 'disetujui'
         status_barang      -> 'tersedia'
     """
     connection = None
@@ -858,20 +858,20 @@ def approve_barang(barang_id):
 
         # Fetch barang and ensure it is pending verification
         cursor.execute(
-            "SELECT status_verifikasi FROM barang WHERE barang_id = %s FOR UPDATE",
+            "SELECT status_barang FROM barang WHERE barang_id = %s FOR UPDATE",
             (barang_id,)
         )
         barang = cursor.fetchone()
         if not barang:
             connection.rollback()
             return jsonify({"status": "error", "message": "Barang tidak ditemukan"}), 404
-        if barang["status_verifikasi"] != "pending":
+        if barang["status_barang"] != "pending":
             connection.rollback()
             return jsonify({"status": "error", "message": "Barang sudah diproses sebelumnya"}), 409
 
         # Update status
         cursor.execute(
-            "UPDATE barang SET status_verifikasi = %s, status_barang = %s WHERE barang_id = %s",
+            "UPDATE barang SET status_barang = %s, status_barang = %s WHERE barang_id = %s",
             ("disetujui", "tersedia", barang_id)
         )
         connection.commit()
@@ -893,7 +893,7 @@ def approve_barang(barang_id):
 def reject_barang(barang_id):
     """Reject a barang pending verification.
     Changes:
-        status_verifikasi -> 'ditolak'
+        status_barang -> 'ditolak'
     """
     connection = None
     cursor = None
@@ -903,19 +903,19 @@ def reject_barang(barang_id):
         cursor = connection.cursor(dictionary=True)
 
         cursor.execute(
-            "SELECT status_verifikasi FROM barang WHERE barang_id = %s FOR UPDATE",
+            "SELECT status_barang FROM barang WHERE barang_id = %s FOR UPDATE",
             (barang_id,)
         )
         barang = cursor.fetchone()
         if not barang:
             connection.rollback()
             return jsonify({"status": "error", "message": "Barang tidak ditemukan"}), 404
-        if barang["status_verifikasi"] != "pending":
+        if barang["status_barang"] != "pending":
             connection.rollback()
             return jsonify({"status": "error", "message": "Barang sudah diproses sebelumnya"}), 409
 
         cursor.execute(
-            "UPDATE barang SET status_verifikasi = %s WHERE barang_id = %s",
+            "UPDATE barang SET status_barang = %s WHERE barang_id = %s",
             ("ditolak", barang_id)
         )
         connection.commit()

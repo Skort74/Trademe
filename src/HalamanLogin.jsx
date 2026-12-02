@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { findUserByLoginIdentifier, setCurrentSession } from "./utils/auth";
+import api, { getUser, setUser } from "./api/client";
 
 export default function HalamanLogin({
   onNavigate,
@@ -30,7 +30,7 @@ export default function HalamanLogin({
     }
   }, [initialEmail, initialNotice]);
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setErrorMsg("");
     setSuccessMsg("");
@@ -47,44 +47,20 @@ export default function HalamanLogin({
 
     setIsLoading(true);
 
-    // Simulate authenticating against registered users
-    setTimeout(() => {
-      setIsLoading(false);
-      const user = findUserByLoginIdentifier(cleanIdentifier);
+    try {
+      // Backend memvalidasi via email
+      const emailToSend = cleanIdentifier.includes("@")
+        ? cleanIdentifier
+        : (cleanIdentifier.toLowerCase() === "admin" ? "admin@trademe.com" : `${cleanIdentifier}@gmail.com`);
 
-      // KONDISI 1: User belum terdaftar -> berikan penawaran untuk buat akun!
-      if (!user) {
-        setUnregisteredIdentifier(cleanIdentifier);
-        setShowOfferModal(true);
-        setErrorMsg(
-          `Akun "${cleanIdentifier}" belum terdaftar di sistem. Silakan buat akun terlebih dahulu.`
-        );
-        return;
-      }
+      const response = await api.login(emailToSend, password);
+      const user = response?.data || getUser();
 
-      // KONDISI 2: User terdaftar tetapi password salah (dukung admin123 atau password123 untuk admin)
-      const isPasswordValid =
-        user.password === password ||
-        (user.role === "admin" && (password === "admin123" || password === "password123"));
-
-      if (!isPasswordValid) {
-        setErrorMsg("Kata sandi salah. Silakan periksa kembali kata sandi Anda.");
-        return;
-      }
-
-      // Akun dinonaktifkan admin lewat Panel Admin → Pengguna
-      if (user.status === "Nonaktif") {
-        setErrorMsg("Akun Anda sedang dinonaktifkan. Silakan hubungi admin TradeMe.");
-        return;
-      }
-
-      // KONDISI 3: Username dan password cocok -> Masuk sesuai Role!
-      setCurrentSession(user);
-      const isRoleAdmin = user.role === "admin";
+      const isRoleAdmin = user?.role === "admin";
       setSuccessMsg(
         isRoleAdmin
-          ? `Berhasil masuk sebagai Admin! Mengarahkan ke Panel Admin...`
-          : `Berhasil masuk! Selamat datang, ${user.fullName || user.username}.`
+          ? "Berhasil masuk sebagai Admin! Mengarahkan ke Panel Admin..."
+          : `Berhasil masuk! Selamat datang, ${user?.nama || cleanIdentifier}.`
       );
 
       setTimeout(() => {
@@ -97,29 +73,44 @@ export default function HalamanLogin({
             onNavigate("home");
           }
         }
-      }, 700);
-    }, 600);
+      }, 500);
+    } catch (err) {
+      const msg = err.payload?.message || err.message || "Email atau kata sandi salah";
+      if (msg.toLowerCase().includes("tidak terdaftar") || msg.toLowerCase().includes("tidak ditemukan")) {
+        setUnregisteredIdentifier(cleanIdentifier);
+        setShowOfferModal(true);
+      }
+      setErrorMsg(msg);
+    } finally {
+      setIsLoading(false);
+    }
   };
 
-  const handleGoogleLogin = () => {
+  const handleGoogleLogin = async () => {
     setIsLoading(true);
-    setTimeout(() => {
-      setIsLoading(false);
-      const googleUser = {
-        fullName: "Pengguna Google",
-        email: "google.user@gmail.com",
-        username: "google_user",
-      };
-      setCurrentSession(googleUser);
+    setErrorMsg("");
+    try {
+      const mockToken = "google_id_token_" + Date.now();
+      const response = await api.googleLogin(mockToken);
+      const googleUser = response?.data || getUser();
+
       setSuccessMsg("Berhasil masuk dengan Google!");
       setTimeout(() => {
         if (onLoginSuccess) {
           onLoginSuccess(googleUser);
         } else if (onNavigate) {
-          onNavigate("home");
+          if (googleUser?.role === "admin") {
+            onNavigate("admin");
+          } else {
+            onNavigate("home");
+          }
         }
-      }, 700);
-    }, 800);
+      }, 500);
+    } catch (err) {
+      setErrorMsg(err.payload?.message || err.message || "Login dengan Google gagal diproses.");
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   const handleAcceptOffer = () => {
@@ -377,26 +368,26 @@ export default function HalamanLogin({
               <button
                 type="button"
                 onClick={() => {
-                  setIdentifier("budi");
-                  setPassword("password123");
+                  setIdentifier("budi@gmail.com");
+                  setPassword("123456");
                   setErrorMsg("");
                 }}
                 className="px-2.5 py-1 rounded-lg bg-white border border-[#DCE6DF] hover:border-[#2F7D5B] text-[#1F2A24] font-medium transition-colors shadow-2xs cursor-pointer"
                 title="Login sebagai User biasa"
               >
-                👤 User: <span className="font-bold text-[#2F7D5B]">budi</span>
+                👤 User: <span className="font-bold text-[#2F7D5B]">budi@gmail.com</span>
               </button>
               <button
                 type="button"
                 onClick={() => {
-                  setIdentifier("admin");
+                  setIdentifier("admin@trademe.com");
                   setPassword("admin123");
                   setErrorMsg("");
                 }}
                 className="px-2.5 py-1 rounded-lg bg-white border border-[#DCE6DF] hover:border-[#2F7D5B] text-[#1F2A24] font-medium transition-colors shadow-2xs cursor-pointer"
                 title="Login sebagai Admin"
               >
-                🛡️ Admin: <span className="font-bold text-[#2F7D5B]">admin</span>
+                🛡️ Admin: <span className="font-bold text-[#2F7D5B]">admin@trademe.com</span>
               </button>
             </div>
           </div>

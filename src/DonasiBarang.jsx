@@ -118,11 +118,10 @@ export default function DonasiBarang() {
                   key={f}
                   type="button"
                   onClick={() => setFilter(f)}
-                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                    filter === f
+                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${filter === f
                       ? "bg-trade-500 text-white"
                       : "text-trade-muted hover:text-trade-dark"
-                  }`}
+                    }`}
                 >
                   {f}
                 </button>
