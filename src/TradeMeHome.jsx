@@ -1,8 +1,4 @@
 import React, { useState, useMemo, useEffect } from "react";
-<<<<<<< HEAD
-import api, { getImageUrl } from "./api/client";
-=======
->>>>>>> c0074d205cd1fd99b1ba3b0985769b29c9768d4b
 import "./TradeMeHome.css";
 import { getPublishedProducts, STORE_EVENT } from "./utils/adminStore";
 import { useUnreadChatCount } from "./utils/chat";
@@ -10,8 +6,6 @@ import { useUnreadChatCount } from "./utils/chat";
 // Produk bawaan beranda. Sumber utamanya sekarang database (barang dengan kode 1..6, milik Budi);
 // daftar ini hanya cadangan bila data dari server belum pernah termuat (mis. backend mati).
 
-<<<<<<< HEAD
-=======
 const ALL_PRODUCTS = [
   {
     id: 1,
@@ -95,19 +89,12 @@ const ALL_PRODUCTS = [
   },
 ];
 
->>>>>>> c0074d205cd1fd99b1ba3b0985769b29c9768d4b
 export default function TradeMeHome({
   onNavigate,
   currentUser,
   onLogout,
   onSelectProduct,
 }) {
-  // State untuk data dari backend
-  const [products, setProducts] = useState([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState(null);
-
-  // State untuk filter UI
   const [activeTab, setActiveTab] = useState("Semua");
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("Kategori");
@@ -129,60 +116,6 @@ export default function TradeMeHome({
     return () => document.removeEventListener("keydown", onKey);
   }, [showSideMenu]);
 
-  // FETCH DATA DARI BACKEND SAAT KOMPONEN DIMUAT
-  useEffect(() => {
-    const fetchBarang = async () => {
-      try {
-        setIsLoading(true);
-        setError(null);
-        // Minta 100 barang sekaligus agar semua data tampil
-        const response = await api.barangList({ limit: 100 });
-        if (response.status === "success") {
-          setProducts(response.data || []);
-        } else {
-          setError(response.message || "Gagal memuat data barang");
-        }
-      } catch (err) {
-        console.error("Gagal mengambil data barang:", err);
-        setError("Terjadi kesalahan jaringan. Pastikan backend berjalan.");
-      } finally {
-        setIsLoading(false);
-      }
-    };
-    fetchBarang();
-  }, []);
-
-  // MAPPING DATA BACKEND KE FORMAT UI
-  const formattedProducts = useMemo(() => {
-    return products.map((item) => ({
-      id: item.barang_id,
-      title: item.nama_barang,
-      category: item.tipe_transaksi
-        ? item.tipe_transaksi.charAt(0).toUpperCase() + item.tipe_transaksi.slice(1)
-        : "Jual",
-      price: item.harga || 0,
-      priceText:
-        item.tipe_transaksi === "tukar"
-          ? "Terbuka untuk ditukar"
-          : item.tipe_transaksi === "donasi"
-            ? "Donasi Gratis"
-            : new Intl.NumberFormat("id-ID", {
-              style: "currency",
-              currency: "IDR",
-              minimumFractionDigits: 0
-            }).format(item.harga || 0),
-      isExchange: item.tipe_transaksi === "tukar",
-      location: item.lokasi || "Lokasi tidak diketahui",
-      condition: item.kondisi || "Kondisi tidak diketahui",
-      image: getImageUrl(item.foto_barang),
-      catType: item.nama_kategori || "Umum",
-      priceRange: "Semua",
-      status: item.status_barang === "tersedia" ? "Membuka Penawaran" : item.status_barang,
-      deskripsi: item.deskripsi,
-      pemilik_id: item.pemilik_id,
-    }));
-  }, [products]);
-
   const toggleFavorite = (id) => {
     setFavorites((prev) => ({
       ...prev,
@@ -194,11 +127,6 @@ export default function TradeMeHome({
     setActiveDropdown(activeDropdown === name ? null : name);
   };
 
-<<<<<<< HEAD
-  // LOGIKA FILTER
-  const filteredItems = useMemo(() => {
-    return formattedProducts.filter((item) => {
-=======
   // Barang unggahan yang disetujui admin; diperbarui saat admin mengubah kurasi (tab ini / tab lain)
   const [uploadedProducts, setUploadedProducts] = useState(getPublishedProducts);
   useEffect(() => {
@@ -214,7 +142,6 @@ export default function TradeMeHome({
   const filteredItems = useMemo(() => {
     const fromServer = uploadedProducts.some((p) => typeof p.id === "number");
     return [...uploadedProducts, ...(fromServer ? [] : ALL_PRODUCTS)].filter((item) => {
->>>>>>> c0074d205cd1fd99b1ba3b0985769b29c9768d4b
       // Tab filter
       if (activeTab !== "Semua" && item.category !== activeTab) {
         return false;
@@ -240,19 +167,13 @@ export default function TradeMeHome({
         return false;
       }
       // Dropdown price
-      if (selectedPrice !== "Harga") {
-        if (selectedPrice === "< Rp250.000" && item.price >= 250000) return false;
-        if (selectedPrice === "Rp250.000 - Rp500.000" && (item.price < 250000 || item.price > 500000)) return false;
-        if (selectedPrice === "> Rp500.000" && item.price <= 500000) return false;
+      if (selectedPrice !== "Harga" && item.priceRange !== selectedPrice) {
+        return false;
       }
       return true;
     });
   }, [
-<<<<<<< HEAD
-    formattedProducts,
-=======
     uploadedProducts,
->>>>>>> c0074d205cd1fd99b1ba3b0985769b29c9768d4b
     activeTab,
     searchQuery,
     selectedCategory,
@@ -276,11 +197,12 @@ export default function TradeMeHome({
     }
   };
 
-  // Handler untuk klik kartu barang
+  // Handler khusus untuk klik kartu barang
   const handleCardClick = (item) => {
     if (onSelectProduct) {
       onSelectProduct(item);
     } else if (onNavigate) {
+      // LOGIKA UTAMA: Cek apakah ini Lelang atau bukan
       if (item.category === "Lelang") {
         onNavigate("lelang_detail", { product: item });
       } else {
@@ -299,15 +221,18 @@ export default function TradeMeHome({
       {/* ================= NAVBAR ================= */}
       <header className="tm-header">
         <div className="tm-nav-container">
+          {/* Left Brand */}
           <div className="tm-brand">
             <div className="tm-brand-logo">T</div>
             <span className="tm-brand-name">TradeMe</span>
           </div>
 
+          {/* Right Actions */}
           <div className="tm-nav-right">
-            <button
+            {/* CTA Button */}
+            <button 
               className="tm-btn-upload"
-              onClick={() => onNavigate && onNavigate("unggah")}
+              onClick={() => onNavigate && onNavigate('unggah')}
             >
               <svg
                 width="15"
@@ -324,13 +249,10 @@ export default function TradeMeHome({
               <span>Unggah Barang</span>
             </button>
 
-<<<<<<< HEAD
-=======
             {/* Chat & Profil: muncul di kiri hamburger saat menu dibuka */}
             {showSideMenu && (
             <div id="tm-nav-menu" className="tm-nav-reveal">
             {/* Chat with notification */}
->>>>>>> c0074d205cd1fd99b1ba3b0985769b29c9768d4b
             <div
               className="tm-nav-link cursor-pointer"
               onClick={() => onNavigate && onNavigate("chat")}
@@ -355,6 +277,7 @@ export default function TradeMeHome({
               <span className="tm-nav-text">Chat</span>
             </div>
 
+            {/* Profil */}
             <div className="relative">
               <button
                 type="button"
@@ -378,12 +301,11 @@ export default function TradeMeHome({
                   <path d="M4 20c0-4 4-6 8-6s8 2 8 6" />
                 </svg>
                 <span className="tm-nav-text">
-                  {currentUser
-                    ? (currentUser.nama || currentUser.fullName)?.split(" ")[0] || "Profil"
-                    : "Profil"}
+                  {currentUser ? currentUser.fullName?.split(" ")[0] || "Profil" : "Profil"}
                 </span>
               </button>
 
+              {/* Profile Dropdown Menu */}
               {showProfileMenu && (
                 <div
                   className="absolute right-0 top-full mt-2 w-56 bg-white rounded-2xl shadow-xl border border-gray-100 p-3 z-50 text-left animate-fadeIn"
@@ -392,7 +314,7 @@ export default function TradeMeHome({
                   <div className="px-3 py-2 border-b border-gray-100 mb-2">
                     <p className="text-xs text-gray-500 font-medium">Masuk sebagai</p>
                     <p className="text-sm font-bold text-gray-900 truncate">
-                      {currentUser?.nama || currentUser?.fullName || "Pengguna TradeMe"}
+                      {currentUser?.fullName || "Pengguna TradeMe"}
                     </p>
                     <p className="text-xs text-emerald-700 font-semibold truncate">
                       {currentUser?.email || "user@trademe.com"}
@@ -430,6 +352,7 @@ export default function TradeMeHome({
             </div>
             )}
 
+            {/* Hamburger Menu */}
             <button
               aria-label={showSideMenu ? "Tutup menu" : "Buka menu"}
               aria-expanded={showSideMenu}
@@ -462,6 +385,7 @@ export default function TradeMeHome({
       <main className="tm-main">
         {/* ================= HERO CARD ================= */}
         <section className="tm-hero-card">
+          {/* Top text block */}
           <div className="tm-hero-content">
             <div className="tm-hero-tag">BARANG LAMA, MANFAAT BARU</div>
 
@@ -475,6 +399,7 @@ export default function TradeMeHome({
               untuk sesama, lebih baik untuk bumi.
             </p>
 
+            {/* Actions */}
             <div className="tm-hero-actions">
               <button
                 className="tm-btn-primary"
@@ -498,14 +423,15 @@ export default function TradeMeHome({
                 </svg>
               </button>
 
-              <button
-                onClick={() => onNavigate && onNavigate("donasi")}
+              <button 
+                onClick={() => onNavigate && onNavigate('donasi')} 
                 className="tm-btn-secondary"
               >
                 Mulai Berdonasi
               </button>
             </div>
 
+            {/* Stats */}
             <div className="tm-hero-stats">
               <div className="tm-stat-item">
                 <span className="tm-stat-number">12.480+</span>
@@ -523,6 +449,7 @@ export default function TradeMeHome({
             </div>
           </div>
 
+          {/* Bottom Hero Media */}
           <div className="tm-hero-media">
             <img
               src="/images/hero-antique.jpg"
@@ -530,8 +457,10 @@ export default function TradeMeHome({
               className="tm-hero-img"
             />
 
+            {/* Top gradient transition overlay */}
             <div className="tm-hero-gradient-overlay" />
 
+            {/* Floating Escrow Verification Badge */}
             <div className="tm-escrow-badge">
               <div className="tm-escrow-icon-box">
                 <svg
@@ -560,8 +489,10 @@ export default function TradeMeHome({
 
         {/* ================= SECTION: TEMUKAN PILIHANMU ================= */}
         <section id="temukan-pilihanmu">
+          {/* Subtitle tag */}
           <div className="tm-section-kicker">TEMUKAN PILIHANMU</div>
 
+          {/* Header Row with Location Pill */}
           <div className="tm-section-header">
             <h2 className="tm-section-title">Barang terbaru di dekatmu</h2>
 
@@ -592,7 +523,9 @@ export default function TradeMeHome({
             </button>
           </div>
 
+          {/* Primary Filters: Tabs & Search Input */}
           <div className="tm-filters-row">
+            {/* Tabs */}
             <div className="tm-tabs-group">
               {["Semua", "Jual", "Tukar", "Lelang"].map((tab) => {
                 const isActive = activeTab === tab;
@@ -608,6 +541,7 @@ export default function TradeMeHome({
               })}
             </div>
 
+            {/* Search Box */}
             <div
               className="tm-search-box"
               onClick={(e) => e.stopPropagation()}
@@ -643,8 +577,10 @@ export default function TradeMeHome({
             </div>
           </div>
 
+          {/* Secondary Filters Dropdowns & Count */}
           <div className="tm-secondary-filters-row">
             <div className="tm-dropdown-group">
+              {/* Kategori Dropdown */}
               <div
                 className="tm-dropdown-wrapper"
                 onClick={(e) => e.stopPropagation()}
@@ -680,8 +616,9 @@ export default function TradeMeHome({
                     ].map((opt) => (
                       <div
                         key={opt}
-                        className={`tm-dropdown-item ${selectedCategory === opt ? "selected" : ""
-                          }`}
+                        className={`tm-dropdown-item ${
+                          selectedCategory === opt ? "selected" : ""
+                        }`}
                         onClick={() => {
                           setSelectedCategory(opt);
                           setActiveDropdown(null);
@@ -694,6 +631,7 @@ export default function TradeMeHome({
                 )}
               </div>
 
+              {/* Kondisi Dropdown */}
               <div
                 className="tm-dropdown-wrapper"
                 onClick={(e) => e.stopPropagation()}
@@ -722,8 +660,9 @@ export default function TradeMeHome({
                       (opt) => (
                         <div
                           key={opt}
-                          className={`tm-dropdown-item ${selectedCondition === opt ? "selected" : ""
-                            }`}
+                          className={`tm-dropdown-item ${
+                            selectedCondition === opt ? "selected" : ""
+                          }`}
                           onClick={() => {
                             setSelectedCondition(opt);
                             setActiveDropdown(null);
@@ -737,6 +676,7 @@ export default function TradeMeHome({
                 )}
               </div>
 
+              {/* Lokasi Dropdown */}
               <div
                 className="tm-dropdown-wrapper"
                 onClick={(e) => e.stopPropagation()}
@@ -774,8 +714,9 @@ export default function TradeMeHome({
                     ].map((opt) => (
                       <div
                         key={opt}
-                        className={`tm-dropdown-item ${selectedLocation === opt ? "selected" : ""
-                          }`}
+                        className={`tm-dropdown-item ${
+                          selectedLocation === opt ? "selected" : ""
+                        }`}
                         onClick={() => {
                           setSelectedLocation(opt);
                           setActiveDropdown(null);
@@ -788,6 +729,7 @@ export default function TradeMeHome({
                 )}
               </div>
 
+              {/* Harga Dropdown */}
               <div
                 className="tm-dropdown-wrapper"
                 onClick={(e) => e.stopPropagation()}
@@ -820,8 +762,9 @@ export default function TradeMeHome({
                     ].map((opt) => (
                       <div
                         key={opt}
-                        className={`tm-dropdown-item ${selectedPrice === opt ? "selected" : ""
-                          }`}
+                        className={`tm-dropdown-item ${
+                          selectedPrice === opt ? "selected" : ""
+                        }`}
                         onClick={() => {
                           setSelectedPrice(opt);
                           setActiveDropdown(null);
@@ -835,6 +778,7 @@ export default function TradeMeHome({
               </div>
             </div>
 
+            {/* Counter */}
             <div className="tm-items-count">
               {filteredItems.length} barang ditemukan
             </div>
@@ -842,116 +786,104 @@ export default function TradeMeHome({
 
           {/* ================= CARDS GRID ================= */}
           <div className="tm-cards-grid">
-            {isLoading ? (
-              <div className="tm-empty-state" style={{ gridColumn: "1 / -1" }}>
-                <p className="tm-empty-text">Memuat katalog barang...</p>
-              </div>
-            ) : error ? (
-              <div className="tm-empty-state" style={{ gridColumn: "1 / -1" }}>
-                <p className="tm-empty-text text-red-500">{error}</p>
-                <button
-                  className="tm-reset-btn"
-                  onClick={() => window.location.reload()}
+            {filteredItems.map((item) => {
+              const isFav = favorites[item.id];
+              return (
+                <div
+                  key={item.id}
+                  className="tm-card cursor-pointer"
+                  onClick={() => handleCardClick(item)}
                 >
-                  Coba Lagi
-                </button>
-              </div>
-            ) : (
-              filteredItems.map((item) => {
-                const isFav = favorites[item.id];
-                return (
-                  <div
-                    key={item.id}
-                    className="tm-card cursor-pointer"
-                    onClick={() => handleCardClick(item)}
-                  >
-                    <div className="tm-card-media">
-                      <img
-                        src={item.image}
-                        alt={item.title}
-                        className="tm-card-img"
-                      />
+                  {/* Card Media */}
+                  <div className="tm-card-media">
+                    <img
+                      src={item.image}
+                      alt={item.title}
+                      className="tm-card-img"
+                    />
 
-                      <div className={getBadgeClass(item.category)}>
-                        {item.category}
+                    {/* Category Tag Badge */}
+                    <div className={getBadgeClass(item.category)}>
+                      {item.category}
+                    </div>
+
+                    {/* Heart Favorite Button */}
+                    <button
+                      className="tm-fav-btn"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleFavorite(item.id);
+                      }}
+                      aria-label="Favorit"
+                      title={isFav ? "Hapus dari favorit" : "Tambah ke favorit"}
+                    >
+                      <svg
+                        width="16"
+                        height="16"
+                        viewBox="0 0 24 24"
+                        fill={isFav ? "#E11D48" : "none"}
+                        stroke={isFav ? "#E11D48" : "#243229"}
+                        strokeWidth="1.8"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      >
+                        <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z" />
+                      </svg>
+                    </button>
+                  </div>
+
+                  {/* Card Content Body */}
+                  <div className="tm-card-body">
+                    <div>
+                      <h3 className="tm-card-title">{item.title}</h3>
+
+                      <div className="tm-card-price">
+                        {item.isExchange ? (
+                          <span className="tm-price-exchange">
+                            {item.priceText}
+                          </span>
+                        ) : (
+                          <span className="tm-price-val">
+                            {item.priceText}
+                          </span>
+                        )}
                       </div>
-<<<<<<< HEAD
-=======
                       {item.status && (
                         <p className="text-xs font-semibold text-[#2F7D5B] mt-1">{item.status}</p>
                       )}
                     </div>
->>>>>>> c0074d205cd1fd99b1ba3b0985769b29c9768d4b
 
-                      <button
-                        className="tm-fav-btn"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          toggleFavorite(item.id);
-                        }}
-                        aria-label="Favorit"
-                        title={isFav ? "Hapus dari favorit" : "Tambah ke favorit"}
-                      >
+                    {/* Card Footer */}
+                    <div className="tm-card-footer">
+                      <div className="tm-card-location">
                         <svg
-                          width="16"
-                          height="16"
+                          width="11"
+                          height="13"
                           viewBox="0 0 24 24"
-                          fill={isFav ? "#E11D48" : "none"}
-                          stroke={isFav ? "#E11D48" : "#243229"}
-                          strokeWidth="1.8"
+                          fill="none"
+                          stroke="#79877F"
+                          strokeWidth="2"
                           strokeLinecap="round"
                           strokeLinejoin="round"
                         >
-                          <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z" />
+                          <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z" />
+                          <circle cx="12" cy="10" r="3" />
                         </svg>
-                      </button>
-                    </div>
-
-                    <div className="tm-card-body">
-                      <div>
-                        <h3 className="tm-card-title">{item.title}</h3>
-
-                        <div className="tm-card-price">
-                          {item.isExchange ? (
-                            <span className="tm-price-exchange">
-                              {item.priceText}
-                            </span>
-                          ) : (
-                            <span className="tm-price-val">{item.priceText}</span>
-                          )}
-                        </div>
+                        <span>{item.location}</span>
                       </div>
 
-                      <div className="tm-card-footer">
-                        <div className="tm-card-location">
-                          <svg
-                            width="11"
-                            height="13"
-                            viewBox="0 0 24 24"
-                            fill="none"
-                            stroke="#79877F"
-                            strokeWidth="2"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                          >
-                            <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z" />
-                            <circle cx="12" cy="10" r="3" />
-                          </svg>
-                          <span>{item.location}</span>
-                        </div>
-
-                        <span className="tm-card-condition">
-                          {item.condition}
-                        </span>
-                      </div>
+                      <span className="tm-card-condition">
+                        {item.condition}
+                      </span>
                     </div>
                   </div>
-                );
-              })
-            )}
+                </div>
+              );
+            })}
 
-            {!isLoading && !error && filteredItems.length === 0 && (
-              <div className="tm-empty-state" style={{ gridColumn: "1 / -1" }}>
+            {/* Empty fallback */}
+            {filteredItems.length === 0 && (
+              <div className="tm-empty-state">
                 <p className="tm-empty-text">
                   Tidak ada barang yang cocok dengan filter yang dipilih.
                 </p>
@@ -973,6 +905,7 @@ export default function TradeMeHome({
           </div>
         </section>
 
+        {/* Footer */}
         <footer className="tm-footer">
           <p>© 2026 TradeMe · Memberi nilai baru pada barang lama.</p>
         </footer>

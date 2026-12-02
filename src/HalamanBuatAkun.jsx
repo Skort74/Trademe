@@ -1,9 +1,5 @@
 import React, { useState, useEffect } from "react";
-<<<<<<< HEAD
-import api from "./api/client";
-=======
 import { registerUser, registerAccount } from "./utils/auth";
->>>>>>> c0074d205cd1fd99b1ba3b0985769b29c9768d4b
 
 export default function HalamanBuatAkun({
   onNavigate,
@@ -37,12 +33,18 @@ export default function HalamanBuatAkun({
       return;
     }
     if (!cleanEmail) {
-      setErrorMsg("Silakan masukkan email Anda.");
+      setErrorMsg("Silakan masukkan email atau username Anda.");
       return;
     }
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailRegex.test(cleanEmail)) {
-      setErrorMsg("Format email tidak valid (harus mengandung @ dan domain).");
+    // Allow either valid email or valid username
+    if (cleanEmail.includes("@")) {
+      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+      if (!emailRegex.test(cleanEmail)) {
+        setErrorMsg("Format email tidak valid.");
+        return;
+      }
+    } else if (cleanEmail.length < 3) {
+      setErrorMsg("Username minimal 3 karakter.");
       return;
     }
 
@@ -57,36 +59,6 @@ export default function HalamanBuatAkun({
 
     setIsLoading(true);
 
-<<<<<<< HEAD
-    try {
-      const payload = {
-        nama: cleanName,
-        email: cleanEmail,
-        password: password,
-      };
-
-      await api.register(payload);
-
-      setSuccessMsg("Akun berhasil dibuat! Mengalihkan ke halaman login...");
-
-      // Tunggu sejenak lalu arahkan kembali ke Login dengan prefill email & pesan panduan
-      setTimeout(() => {
-        if (onRegisterSuccess) {
-          onRegisterSuccess({ nama: cleanName, email: cleanEmail });
-        }
-        if (onNavigate) {
-          onNavigate("login", {
-            initialEmail: cleanEmail,
-            initialNotice: `Akun "${cleanEmail}" berhasil didaftarkan! Silakan masukkan kata sandi untuk masuk.`,
-          });
-        }
-      }, 900);
-    } catch (err) {
-      setErrorMsg(err.payload?.message || err.message || "Registrasi gagal. Email mungkin sudah terdaftar.");
-    } finally {
-      setIsLoading(false);
-    }
-=======
     const result = await registerAccount({
       fullName: cleanName,
       email: cleanEmail,
@@ -113,29 +85,29 @@ export default function HalamanBuatAkun({
         });
       }
     }, 900);
->>>>>>> c0074d205cd1fd99b1ba3b0985769b29c9768d4b
   };
 
-  const handleGoogleRegister = async () => {
+  const handleGoogleRegister = () => {
     setIsLoading(true);
-    setErrorMsg("");
-    try {
-      const mockToken = "google_id_token_" + Date.now();
-      const response = await api.googleLogin(mockToken);
+    setTimeout(() => {
+      setIsLoading(false);
+      const googleUser = {
+        fullName: "Pengguna Google",
+        email: "google.user@gmail.com",
+        username: "google_user",
+        password: "password123",
+      };
+      registerUser(googleUser);
       setSuccessMsg("Pendaftaran dengan Google berhasil!");
       setTimeout(() => {
         if (onNavigate) {
           onNavigate("login", {
-            initialEmail: response?.data?.email || "google.user@gmail.com",
+            initialEmail: googleUser.email,
             initialNotice: "Pendaftaran Google berhasil! Silakan masuk.",
           });
         }
       }, 700);
-    } catch (err) {
-      setErrorMsg(err.payload?.message || err.message || "Pendaftaran dengan Google gagal.");
-    } finally {
-      setIsLoading(false);
-    }
+    }, 800);
   };
 
   return (

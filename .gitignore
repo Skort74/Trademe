@@ -105,3 +105,4 @@ graphify-out/
 # Catatan & cadangan lokal (jangan di-push)
 RIWAYAT_PEKERJAAN.md
 .backup-sebelum-barang-unggahan/
+.DS_Store

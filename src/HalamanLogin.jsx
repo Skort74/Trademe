@@ -1,9 +1,5 @@
 import React, { useState, useEffect } from "react";
-<<<<<<< HEAD
-import api, { getUser, setUser } from "./api/client";
-=======
 import { loginAccount, setCurrentSession, requestPasswordReset } from "./utils/auth";
->>>>>>> c0074d205cd1fd99b1ba3b0985769b29c9768d4b
 
 export default function HalamanLogin({
   onNavigate,
@@ -51,22 +47,6 @@ export default function HalamanLogin({
 
     setIsLoading(true);
 
-<<<<<<< HEAD
-    try {
-      // Backend memvalidasi via email
-      const emailToSend = cleanIdentifier.includes("@")
-        ? cleanIdentifier
-        : (cleanIdentifier.toLowerCase() === "admin" ? "admin@trademe.com" : `${cleanIdentifier}@gmail.com`);
-
-      const response = await api.login(emailToSend, password);
-      const user = response?.data || getUser();
-
-      const isRoleAdmin = user?.role === "admin";
-      setSuccessMsg(
-        isRoleAdmin
-          ? "Berhasil masuk sebagai Admin! Mengarahkan ke Panel Admin..."
-          : `Berhasil masuk! Selamat datang, ${user?.nama || cleanIdentifier}.`
-=======
     const result = await loginAccount(cleanIdentifier, password);
     setIsLoading(false);
 
@@ -76,7 +56,6 @@ export default function HalamanLogin({
       setShowOfferModal(true);
       setErrorMsg(
         `Akun "${cleanIdentifier}" belum terdaftar di sistem. Silakan buat akun terlebih dahulu.`
->>>>>>> c0074d205cd1fd99b1ba3b0985769b29c9768d4b
       );
       return;
     }
@@ -117,49 +96,29 @@ export default function HalamanLogin({
         } else {
           onNavigate("home");
         }
-<<<<<<< HEAD
-      }, 500);
-    } catch (err) {
-      const msg = err.payload?.message || err.message || "Email atau kata sandi salah";
-      if (msg.toLowerCase().includes("tidak terdaftar") || msg.toLowerCase().includes("tidak ditemukan")) {
-        setUnregisteredIdentifier(cleanIdentifier);
-        setShowOfferModal(true);
-      }
-      setErrorMsg(msg);
-    } finally {
-      setIsLoading(false);
-    }
-=======
       }
     }, 700);
->>>>>>> c0074d205cd1fd99b1ba3b0985769b29c9768d4b
   };
 
-  const handleGoogleLogin = async () => {
+  const handleGoogleLogin = () => {
     setIsLoading(true);
-    setErrorMsg("");
-    try {
-      const mockToken = "google_id_token_" + Date.now();
-      const response = await api.googleLogin(mockToken);
-      const googleUser = response?.data || getUser();
-
+    setTimeout(() => {
+      setIsLoading(false);
+      const googleUser = {
+        fullName: "Pengguna Google",
+        email: "google.user@gmail.com",
+        username: "google_user",
+      };
+      setCurrentSession(googleUser);
       setSuccessMsg("Berhasil masuk dengan Google!");
       setTimeout(() => {
         if (onLoginSuccess) {
           onLoginSuccess(googleUser);
         } else if (onNavigate) {
-          if (googleUser?.role === "admin") {
-            onNavigate("admin");
-          } else {
-            onNavigate("home");
-          }
+          onNavigate("home");
         }
-      }, 500);
-    } catch (err) {
-      setErrorMsg(err.payload?.message || err.message || "Login dengan Google gagal diproses.");
-    } finally {
-      setIsLoading(false);
-    }
+      }, 700);
+    }, 800);
   };
 
   const handleAcceptOffer = () => {
@@ -423,26 +382,26 @@ export default function HalamanLogin({
               <button
                 type="button"
                 onClick={() => {
-                  setIdentifier("budi@gmail.com");
-                  setPassword("123456");
+                  setIdentifier("budi");
+                  setPassword("password123");
                   setErrorMsg("");
                 }}
                 className="px-2.5 py-1 rounded-lg bg-white border border-[#DCE6DF] hover:border-[#2F7D5B] text-[#1F2A24] font-medium transition-colors shadow-2xs cursor-pointer"
                 title="Login sebagai User biasa"
               >
-                👤 User: <span className="font-bold text-[#2F7D5B]">budi@gmail.com</span>
+                👤 User: <span className="font-bold text-[#2F7D5B]">budi</span>
               </button>
               <button
                 type="button"
                 onClick={() => {
-                  setIdentifier("admin@trademe.com");
+                  setIdentifier("admin");
                   setPassword("admin123");
                   setErrorMsg("");
                 }}
                 className="px-2.5 py-1 rounded-lg bg-white border border-[#DCE6DF] hover:border-[#2F7D5B] text-[#1F2A24] font-medium transition-colors shadow-2xs cursor-pointer"
                 title="Login sebagai Admin"
               >
-                🛡️ Admin: <span className="font-bold text-[#2F7D5B]">admin@trademe.com</span>
+                🛡️ Admin: <span className="font-bold text-[#2F7D5B]">admin</span>
               </button>
             </div>
           </div>
