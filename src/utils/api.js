@@ -1,8 +1,9 @@
 // src/utils/api.js
-// Penghubung ke backend Flask. Alamat default localhost:5001 (docker compose),
-// bisa diganti lewat REACT_APP_API_URL tanpa mengubah kode.
+// Penghubung ke backend Flask. Secara default memakai path relatif same-origin
+// ("/api/...", "/uploads/...") agar otomatis melewati rewrite Vercel (dan proxy
+// package.json saat `npm start`), dan tetap bisa dioverride lewat REACT_APP_API_URL.
 
-export const API_BASE = (process.env.REACT_APP_API_URL || "http://localhost:5001").replace(/\/$/, "");
+export const API_BASE = (process.env.REACT_APP_API_URL || "").replace(/\/$/, "");
 
 /**
  * Ubah path file dari backend ("/uploads/...") menjadi URL lengkap.
@@ -16,7 +17,10 @@ export function assetUrl(path) {
 /** Kebalikan assetUrl: URL lengkap backend → path "/uploads/..." untuk disimpan di database */
 export function serverPath(url) {
   if (!url) return url;
-  return url.startsWith(`${API_BASE}/uploads/`) ? url.slice(API_BASE.length) : url;
+  if (API_BASE && url.startsWith(`${API_BASE}/uploads/`)) {
+    return url.slice(API_BASE.length);
+  }
+  return url;
 }
 
 /**
