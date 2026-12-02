@@ -1,0 +1,11 @@
+.env
+.env.*
+backend/.env
+.venv
+venv
+backend/.venv
+backend/venv
+__pycache__
+backend/__pycache__
+trademe_backup.sql
+docker-compose.yml

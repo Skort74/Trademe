@@ -1,4 +1,19 @@
-const BASE = process.env.REACT_APP_API_URL || '';
+function resolveApiBase() {
+  const raw = (process.env.REACT_APP_API_URL || '').trim().replace(/\/$/, '');
+  if (!raw || raw === '/api') return '';
+  if (
+    typeof window !== 'undefined' &&
+    window.location &&
+    window.location.hostname !== 'localhost' &&
+    window.location.hostname !== '127.0.0.1' &&
+    /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(raw)
+  ) {
+    return '';
+  }
+  return raw;
+}
+
+const BASE = resolveApiBase();
 const TOKEN_KEY = 'trademe_access_token';
 const USER_KEY = 'treadme_user_data';
 

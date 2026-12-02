@@ -3,7 +3,22 @@
 // ("/api/...", "/uploads/...") agar otomatis melewati rewrite Vercel (dan proxy
 // package.json saat `npm start`), dan tetap bisa dioverride lewat REACT_APP_API_URL.
 
-export const API_BASE = (process.env.REACT_APP_API_URL || "").replace(/\/$/, "");
+function resolveApiBase() {
+  const raw = (process.env.REACT_APP_API_URL || "").trim().replace(/\/$/, "");
+  if (!raw || raw === "/api") return "";
+  if (
+    typeof window !== "undefined" &&
+    window.location &&
+    window.location.hostname !== "localhost" &&
+    window.location.hostname !== "127.0.0.1" &&
+    /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(raw)
+  ) {
+    return "";
+  }
+  return raw;
+}
+
+export const API_BASE = resolveApiBase();
 
 /**
  * Ubah path file dari backend ("/uploads/...") menjadi URL lengkap.
