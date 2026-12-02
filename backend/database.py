@@ -1,6 +1,7 @@
 
 import os
 
+import certifi
 import mysql.connector
 from dotenv import load_dotenv
 
@@ -31,10 +32,18 @@ def get_db_connection():
     if missing:
         raise RuntimeError(f"Missing required DB environment variables: {', '.join(missing)}")
 
-    return mysql.connector.connect(
-        host=db_host,
-        port=int(db_port),
-        user=db_user,
-        password=db_password,
-        database=db_name,
-    )
+    connect_kwargs = {
+        "host": db_host,
+        "port": int(db_port),
+        "user": db_user,
+        "password": db_password,
+        "database": db_name,
+    }
+
+    # TiDB Cloud mewajibkan koneksi SSL; aktif secara default dan bisa dimatikan
+    # untuk MySQL lokal non-SSL dengan DB_SSL=false.
+    if os.getenv("DB_SSL", "true").lower() not in ("0", "false", "no"):
+        connect_kwargs["ssl_ca"] = certifi.where()
+        connect_kwargs["ssl_verify_cert"] = True
+
+    return mysql.connector.connect(**connect_kwargs)
