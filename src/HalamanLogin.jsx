@@ -1,5 +1,9 @@
 import React, { useState, useEffect } from "react";
+<<<<<<< HEAD
 import api, { getUser, setUser } from "./api/client";
+=======
+import { loginAccount, setCurrentSession, requestPasswordReset } from "./utils/auth";
+>>>>>>> c0074d205cd1fd99b1ba3b0985769b29c9768d4b
 
 export default function HalamanLogin({
   onNavigate,
@@ -47,6 +51,7 @@ export default function HalamanLogin({
 
     setIsLoading(true);
 
+<<<<<<< HEAD
     try {
       // Backend memvalidasi via email
       const emailToSend = cleanIdentifier.includes("@")
@@ -61,18 +66,58 @@ export default function HalamanLogin({
         isRoleAdmin
           ? "Berhasil masuk sebagai Admin! Mengarahkan ke Panel Admin..."
           : `Berhasil masuk! Selamat datang, ${user?.nama || cleanIdentifier}.`
-      );
+=======
+    const result = await loginAccount(cleanIdentifier, password);
+    setIsLoading(false);
 
-      setTimeout(() => {
-        if (onLoginSuccess) {
-          onLoginSuccess(user);
-        } else if (onNavigate) {
-          if (isRoleAdmin) {
-            onNavigate("admin");
-          } else {
-            onNavigate("home");
-          }
+    // KONDISI 1: User belum terdaftar -> berikan penawaran untuk buat akun!
+    if (!result.ok && result.error === "not_found") {
+      setUnregisteredIdentifier(cleanIdentifier);
+      setShowOfferModal(true);
+      setErrorMsg(
+        `Akun "${cleanIdentifier}" belum terdaftar di sistem. Silakan buat akun terlebih dahulu.`
+>>>>>>> c0074d205cd1fd99b1ba3b0985769b29c9768d4b
+      );
+      return;
+    }
+
+    // KONDISI 2: User terdaftar tetapi password salah
+    if (!result.ok && result.error === "wrong_password") {
+      setErrorMsg("Kata sandi salah. Silakan periksa kembali kata sandi Anda.");
+      return;
+    }
+
+    // Akun dinonaktifkan admin lewat Panel Admin → Pengguna
+    if (!result.ok && result.error === "inactive") {
+      setErrorMsg("Akun Anda sedang dinonaktifkan. Silakan hubungi admin TradeMe.");
+      return;
+    }
+
+    if (!result.ok) {
+      setErrorMsg(result.message || "Terjadi kesalahan saat masuk. Silakan coba lagi.");
+      return;
+    }
+
+    // KONDISI 3: Username dan password cocok -> Masuk sesuai Role!
+    const user = result.user;
+    setCurrentSession(user);
+    const isRoleAdmin = user.role === "admin";
+    setSuccessMsg(
+      isRoleAdmin
+        ? `Berhasil masuk sebagai Admin! Mengarahkan ke Panel Admin...`
+        : `Berhasil masuk! Selamat datang, ${user.fullName || user.username}.`
+    );
+
+    setTimeout(() => {
+      if (onLoginSuccess) {
+        onLoginSuccess(user);
+      } else if (onNavigate) {
+        if (isRoleAdmin) {
+          onNavigate("admin");
+        } else {
+          onNavigate("home");
         }
+<<<<<<< HEAD
       }, 500);
     } catch (err) {
       const msg = err.payload?.message || err.message || "Email atau kata sandi salah";
@@ -84,6 +129,10 @@ export default function HalamanLogin({
     } finally {
       setIsLoading(false);
     }
+=======
+      }
+    }, 700);
+>>>>>>> c0074d205cd1fd99b1ba3b0985769b29c9768d4b
   };
 
   const handleGoogleLogin = async () => {
@@ -121,16 +170,24 @@ export default function HalamanLogin({
     }
   };
 
-  const handleForgotSubmit = (e) => {
+  // Lupa kata sandi tanpa email: permintaan diteruskan ke admin, yang mengatur ulang kata sandi
+  const [forgotError, setForgotError] = useState("");
+  const handleForgotSubmit = async (e) => {
     e.preventDefault();
     if (!forgotEmail.trim()) return;
+    setForgotError("");
+    const result = await requestPasswordReset(forgotEmail.trim());
+    if (!result.ok) {
+      setForgotError(result.message || "Permintaan gagal dikirim. Coba lagi.");
+      return;
+    }
     setForgotSuccess(true);
     setTimeout(() => {
       setShowForgotPassword(false);
       setForgotSuccess(false);
       setForgotEmail("");
-      setSuccessMsg("Tautan reset kata sandi telah dikirim ke email Anda.");
-    }, 1500);
+      setSuccessMsg("Permintaan atur ulang kata sandi sudah diteruskan ke admin TradeMe.");
+    }, 2500);
   };
 
   return (
@@ -222,7 +279,6 @@ export default function HalamanLogin({
                     setIdentifier(e.target.value);
                     if (errorMsg) setErrorMsg("");
                   }}
-                  placeholder="nama@email.com"
                   autoComplete="username"
                   className="w-full h-[46px] px-3.5 rounded-[10px] border border-[#DCE6DF] bg-[#FBFDFB] text-[13px] text-[#1F2A24] placeholder:text-[rgba(31,42,36,0.45)] placeholder:font-normal font-medium transition-all duration-150 outline-none hover:border-[#BFCFC3] focus:border-[#2F7D5B] focus:bg-white focus:ring-2 focus:ring-[#2F7D5B]/20"
                 />
@@ -246,7 +302,6 @@ export default function HalamanLogin({
                     setPassword(e.target.value);
                     if (errorMsg) setErrorMsg("");
                   }}
-                  placeholder="Minimal 8 karakter"
                   autoComplete="current-password"
                   className="w-full h-[46px] pl-3.5 pr-11 rounded-[10px] border border-[#DCE6DF] bg-[#FBFDFB] text-[13px] text-[#1F2A24] placeholder:text-[rgba(31,42,36,0.45)] placeholder:font-normal font-medium transition-all duration-150 outline-none hover:border-[#BFCFC3] focus:border-[#2F7D5B] focus:bg-white focus:ring-2 focus:ring-[#2F7D5B]/20"
                 />
@@ -488,7 +543,8 @@ export default function HalamanLogin({
 
             <h3 className="text-xl font-bold text-[#1F2A24] mb-2">Reset Kata Sandi</h3>
             <p className="text-xs text-[#66736C] mb-5">
-              Masukkan email yang terdaftar untuk menerima petunjuk pemulihan kata sandi.
+              Masukkan email atau username akunmu. Permintaan akan diteruskan ke admin TradeMe, yang
+              akan mengatur ulang kata sandimu lalu memberikannya kepadamu.
             </p>
 
             {forgotSuccess ? (
@@ -496,23 +552,27 @@ export default function HalamanLogin({
                 <svg className="w-4 h-4 shrink-0" viewBox="0 0 20 20" fill="currentColor">
                   <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clipRule="evenodd" />
                 </svg>
-                <span>Email pemulihan berhasil dikirim! Silakan periksa kotak masuk Anda.</span>
+                <span>Permintaan terkirim. Admin akan menghubungimu dengan kata sandi baru.</span>
               </div>
             ) : (
               <form onSubmit={handleForgotSubmit} className="space-y-4">
                 <div>
                   <label className="text-[11px] font-bold text-[#1F2A24] block mb-1.5">
-                    Email Terdaftar
+                    Email atau Username
                   </label>
                   <input
-                    type="email"
+                    type="text"
                     required
                     value={forgotEmail}
-                    onChange={(e) => setForgotEmail(e.target.value)}
-                    placeholder="nama@email.com"
+                    onChange={(e) => {
+                      setForgotEmail(e.target.value);
+                      setForgotError("");
+                    }}
+                    placeholder="nama@email.com atau username"
                     className="w-full h-[44px] px-3.5 rounded-[10px] border border-[#DCE6DF] bg-[#FBFDFB] text-xs text-[#1F2A24] focus:outline-none focus:border-[#2F7D5B] focus:ring-2 focus:ring-[#2F7D5B]/20"
                   />
                 </div>
+                {forgotError && <p className="text-[11px] font-semibold text-red-600">{forgotError}</p>}
                 <div className="flex gap-2 justify-end pt-2">
                   <button
                     type="button"
@@ -525,7 +585,7 @@ export default function HalamanLogin({
                     type="submit"
                     className="px-4 py-2 text-xs font-bold text-white bg-[#2F7D5B] hover:bg-[#25664a] rounded-lg transition-colors shadow-sm"
                   >
-                    Kirim Instruksi
+                    Kirim Permintaan
                   </button>
                 </div>
               </form>

@@ -16,9 +16,24 @@ import {
   markConversationRead,
   sendMessage,
   countUnread,
+  syncConversations,
 } from "./utils/chat";
+import { transactions, swaps as swapStore } from "./utils/adminStore";
+import LokasiPicker from "./LokasiPicker";
+import {
+  getSwapsFor,
+  acceptSwap,
+  rejectSwap,
+  completeSwap,
+  proposeMeeting,
+  agreeMeeting,
+  latestProposal,
+  getSwapTransaction,
+  SWAP_MEETING_STATUS,
+} from "./utils/swap";
 
 const POLL_MS = 1500;
+const CHAT_SYNC_MS = 3000;
 const OFFERS_STORAGE_KEY = "treadme_offers";
 
 function fmtRp(num) {
@@ -32,6 +47,26 @@ function parseRp(str) {
 function fmtTime(iso) {
   if (!iso) return "";
   return new Date(iso).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" });
+}
+
+function fmtDateTime(iso) {
+  if (!iso) return "";
+  return new Date(iso).toLocaleString("id-ID", {
+    weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit",
+  });
+}
+
+/** Nilai minimum input datetime-local (waktu lokal sekarang) */
+function nowLocalInput() {
+  const d = new Date();
+  d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
+  return d.toISOString().slice(0, 16);
+}
+
+/** Tautan Google Maps untuk sebuah lokasi temu */
+function mapsLink(location, coords) {
+  const q = coords ? `${coords.latitude},${coords.longitude}` : location;
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`;
 }
 
 function fmtListTime(iso) {
@@ -69,10 +104,16 @@ function offersForConversation(conv) {
   );
 }
 
-/** Gabungkan pesan teks & riwayat penawaran menjadi satu timeline urut waktu */
-function buildTimeline(conv, offers) {
+/** Pengajuan tukar yang terkait dengan satu percakapan */
+function swapsForConversation(conv) {
+  return conv ? getSwapsFor(conv.itemId, conv.buyerId) : [];
+}
+
+/** Gabungkan pesan teks, riwayat penawaran & pengajuan tukar menjadi satu timeline urut waktu */
+function buildTimeline(conv, offers, swaps = []) {
   if (!conv) return [];
   const items = (conv.messages || []).map((m) => ({ ...m, type: "chat", key: `m-${m.id}` }));
+  swaps.forEach((swap) => items.push({ type: "swap", key: `s-${swap.id}`, swap, time: swap.updatedAt || swap.createdAt }));
   offers.forEach((offer) => {
     (offer.history || []).forEach((h, idx) => {
       items.push({
@@ -96,6 +137,11 @@ function lastActivity(conv) {
     const h = (o.history || [])[o.history.length - 1];
     if (h && (!lastOffer || new Date(h.time) > new Date(lastOffer.time))) lastOffer = h;
   });
+  swapsForConversation(conv).forEach((sw) => {
+    if (!lastOffer || new Date(sw.updatedAt) > new Date(lastOffer.time)) {
+      lastOffer = { note: `Pengajuan tukar: ${sw.offeredName}`, time: sw.updatedAt };
+    }
+  });
   if (lastOffer && (!lastMsg || new Date(lastOffer.time) > new Date(lastMsg.time))) {
     return { text: lastOffer.note, time: lastOffer.time };
   }
@@ -114,11 +160,11 @@ function DealConfirmModal({ open, dealPrice, onCancel, onProceed }) {
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
           </svg>
         </div>
-        <h3 className="text-lg font-bold text-[#1F2A24] mb-1">Harga Deal! 🎉</h3>
+        <h3 className="text-lg font-bold text-[#1F2A24] mb-1">Kesepakatan Tercapai!</h3>
         <p className="text-sm text-[#516057] mb-2">Harga telah disepakati</p>
         <p className="text-2xl font-extrabold text-[#2F7D5B] mb-5">{fmtRp(dealPrice)}</p>
         <p className="text-xs text-[#718096] mb-6">
-          Lanjutkan ke halaman barang untuk bayar, atau batalkan proses ini.
+          Lanjutkan ke pembayaran dengan harga ini, atau batalkan proses ini.
         </p>
         <div className="flex gap-3">
           <button
@@ -131,7 +177,101 @@ function DealConfirmModal({ open, dealPrice, onCancel, onProceed }) {
             onClick={onProceed}
             className="flex-1 py-2.5 text-sm font-bold text-white bg-[#2F7D5B] hover:bg-[#25664a] rounded-xl shadow-sm transition-all"
           >
-            Lanjut Bayar →
+            Lanjut ke Pembayaran
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ─── Modal Ganti Harga (sisi penjual) ──────────────────────────────────────
+function SellerCounterModal({ offer, maxPrice, onClose, onSubmit }) {
+  const [value, setValue] = useState("");
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    setValue("");
+    setError("");
+  }, [offer?.id]);
+
+  if (!offer) return null;
+
+  const submit = () => {
+    const val = parseRp(value);
+    if (!val || val <= 0) {
+      setError("Masukkan harga yang valid.");
+      return;
+    }
+    if (maxPrice && val > Number(maxPrice)) {
+      setError(`Harga tidak boleh melebihi harga barang (${fmtRp(maxPrice)}).`);
+      return;
+    }
+    if (val === Number(offer.price)) {
+      setError("Harga baru sama dengan tawaran pembeli. Gunakan tombol Terima.");
+      return;
+    }
+    onSubmit(val);
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm"
+      onMouseDown={onClose}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="seller-counter-title"
+        onMouseDown={(e) => e.stopPropagation()}
+        className="bg-white rounded-2xl p-6 sm:p-7 max-w-sm w-full shadow-2xl border border-[#DCE6DF]"
+      >
+        <h3 id="seller-counter-title" className="text-lg font-bold text-[#1F2A24] mb-1">Ganti Harga</h3>
+        <p className="text-xs text-[#718096] mb-4">
+          Tawaran {offer.buyerName}: <span className="font-bold text-[#1F2A24]">{fmtRp(offer.price)}</span>
+          {maxPrice ? <> · Harga barang: <span className="font-bold text-[#1F2A24]">{fmtRp(maxPrice)}</span></> : null}
+        </p>
+
+        <label htmlFor="seller-counter-input" className="text-xs font-bold text-[#1F2A24] block mb-1.5">
+          Harga yang kamu usulkan
+        </label>
+        <div className="relative">
+          <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs text-gray-400 font-bold">Rp</span>
+          <input
+            id="seller-counter-input"
+            type="text"
+            inputMode="numeric"
+            placeholder="0"
+            value={value}
+            onChange={(e) => {
+              const raw = e.target.value.replace(/\D/g, "");
+              setValue(raw ? Number(raw).toLocaleString("id-ID") : "");
+              setError("");
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") submit();
+              if (e.key === "Escape") onClose();
+            }}
+            autoFocus
+            className="w-full h-[46px] pl-9 pr-3 rounded-xl border border-[#DCE6DF] text-sm font-bold focus:outline-none focus:border-[#2F7D5B] focus:ring-2 focus:ring-[#2F7D5B]/20"
+          />
+        </div>
+        {error && <p className="text-[11px] text-red-600 font-semibold mt-2">{error}</p>}
+
+        <div className="flex gap-3 mt-5">
+          <button
+            type="button"
+            onClick={onClose}
+            className="flex-1 py-2.5 text-sm font-semibold text-gray-600 border border-gray-200 hover:bg-gray-50 rounded-xl"
+          >
+            Batal
+          </button>
+          <button
+            type="button"
+            onClick={submit}
+            className="flex-1 py-2.5 text-sm font-bold text-white bg-amber-500 hover:bg-amber-600 rounded-xl shadow-sm"
+          >
+            Kirim Harga
           </button>
         </div>
       </div>
@@ -165,11 +305,17 @@ export default function HalamanChat({ product, onBack, onNavigate, onLogout, cur
 
   const [search, setSearch] = useState("");
   const [inputText, setInputText] = useState("");
-  const [counterInputVal, setCounterInputVal] = useState("");
-  const [showCounterFor, setShowCounterFor] = useState(null); // offerId
+  const [counterOfferTarget, setCounterOfferTarget] = useState(null); // offer yang sedang di-counter penjual
+  const [notice, setNotice] = useState("");
   const [showOfferInput, setShowOfferInput] = useState(false);
   const [offerInputVal, setOfferInputVal] = useState("");
   const [offerError, setOfferError] = useState("");
+
+  // Form usulan lokasi & waktu temu tukar
+  const [proposeFor, setProposeFor] = useState(null); // swapId yang sedang diisi usulannya
+  const [propLocation, setPropLocation] = useState(null); // { label, coords } dari LokasiPicker
+  const [propTime, setPropTime] = useState("");
+  const [propError, setPropError] = useState("");
 
   // Deal confirm popup (buyer)
   const [showDealModal, setShowDealModal] = useState(false);
@@ -184,7 +330,11 @@ export default function HalamanChat({ product, onBack, onNavigate, onLogout, cur
     // Sembunyikan percakapan kosong dari sisi penjual (pembeli baru membuka chat)
     const isBuyerSide = c.buyerId === currentUser?.username;
     if (isBuyerSide || c.id === activeId) return true;
-    return (c.messages || []).length > 0 || offersForConversation(c).length > 0;
+    return (
+      (c.messages || []).length > 0 ||
+      offersForConversation(c).length > 0 ||
+      swapsForConversation(c).length > 0
+    );
   });
   const activeConv = conversations.find((c) => c.id === activeId) || null;
 
@@ -195,7 +345,7 @@ export default function HalamanChat({ product, onBack, onNavigate, onLogout, cur
   const isNegotiable = isNegotiableProduct(item);
 
   const convOffers = offersForConversation(activeConv);
-  const timeline = buildTimeline(activeConv, convOffers);
+  const timeline = buildTimeline(activeConv, convOffers, swapsForConversation(activeConv));
   const activeOffer =
     convOffers.find((o) => !["rejected", "cancelled"].includes(o.status)) || null;
 
@@ -210,10 +360,16 @@ export default function HalamanChat({ product, onBack, onNavigate, onLogout, cur
   });
 
   // ── Polling localStorage + sinkron antar tab ────────────────────────────
+  // Selama halaman chat terbuka, ambil pesan dari server lebih sering (perangkat lain)
+  useEffect(() => {
+    const interval = setInterval(syncConversations, CHAT_SYNC_MS);
+    return () => clearInterval(interval);
+  }, []);
+
   useEffect(() => {
     const interval = setInterval(refresh, POLL_MS);
     const onStorage = (e) => {
-      if (!e.key || e.key === CHAT_STORAGE_KEY || e.key === OFFERS_STORAGE_KEY) refresh();
+      if (!e.key || [CHAT_STORAGE_KEY, OFFERS_STORAGE_KEY, transactions.key, swapStore.key].includes(e.key)) refresh();
     };
     window.addEventListener("storage", onStorage);
     return () => {
@@ -223,10 +379,10 @@ export default function HalamanChat({ product, onBack, onNavigate, onLogout, cur
   }, [refresh]);
 
   // ── Tandai sudah dibaca saat ada pesan baru di percakapan aktif ─────────
-  const activeMsgCount = activeConv?.messages?.length || 0;
+  const activeUnread = activeConv && currentUser ? countUnread(activeConv, currentUser.username) : 0;
   useEffect(() => {
     if (activeId && currentUser) markConversationRead(activeId, currentUser.username);
-  }, [activeId, activeMsgCount, currentUser]);
+  }, [activeId, activeUnread, currentUser]);
 
   // ── Auto scroll ke bawah ────────────────────────────────────────────────
   useEffect(() => {
@@ -250,8 +406,14 @@ export default function HalamanChat({ product, onBack, onNavigate, onLogout, cur
     setShowOfferInput(false);
     setOfferInputVal("");
     setOfferError("");
-    setShowCounterFor(null);
-    setCounterInputVal("");
+    setCounterOfferTarget(null);
+    setNotice("");
+  };
+
+  // Dipanggil bila aksi gagal karena status penawaran sudah berubah di tab lain
+  const handleStaleOffer = () => {
+    setNotice("Status penawaran sudah berubah. Tampilan sudah diperbarui.");
+    refresh();
   };
 
   const postMessage = (text) => {
@@ -280,17 +442,25 @@ export default function HalamanChat({ product, onBack, onNavigate, onLogout, cur
       return;
     }
     const name = currentUser.fullName || currentUser.username;
+    let result;
     if (activeOffer && activeOffer.status !== "accepted") {
-      buyerCounterOffer(activeOffer.id, val, name);
+      result = buyerCounterOffer(activeOffer.id, val, name);
     } else {
-      createOffer({
+      result = createOffer({
         itemId: activeConv.itemId,
         buyerId: currentUser.username,
         buyerName: name,
         price: val,
         itemTitle: item?.title,
+        sellerId: activeConv.sellerId,
       });
     }
+    if (!result) {
+      setShowOfferInput(false);
+      handleStaleOffer();
+      return;
+    }
+    setNotice("");
     setOfferInputVal("");
     setOfferError("");
     setShowOfferInput(false);
@@ -299,36 +469,40 @@ export default function HalamanChat({ product, onBack, onNavigate, onLogout, cur
 
   // ── Seller: terima / tolak / counter ────────────────────────────────────
   const handleSellerAccept = (offerId) => {
-    acceptOffer(offerId, "seller");
+    if (!acceptOffer(offerId, "seller")) return handleStaleOffer();
+    setNotice("");
     refresh();
   };
 
   const handleSellerReject = (offerId) => {
-    rejectOffer(offerId);
+    if (!rejectOffer(offerId)) return handleStaleOffer();
+    setNotice("");
     postMessage("Maaf, penawaran ini tidak bisa saya terima.");
   };
 
-  const handleSellerCounter = (offerId) => {
-    const val = parseRp(counterInputVal);
-    if (!val || val <= 0) return;
-    counterOffer(offerId, val);
-    setShowCounterFor(null);
-    setCounterInputVal("");
+  const handleSellerCounter = (price) => {
+    const target = counterOfferTarget;
+    setCounterOfferTarget(null);
+    if (!target) return;
+    if (!counterOffer(target.id, price)) return handleStaleOffer();
+    setNotice("");
     refresh();
   };
 
   // ── Buyer: respon counter dari seller ───────────────────────────────────
-  const handleBuyerAcceptCounter = (offerId, price) => {
+  const handleBuyerAcceptCounter = (offerId) => {
     shownPopupRef.current.add(offerId);
-    acceptOffer(offerId, "buyer");
-    setDealPrice(price);
+    const accepted = acceptOffer(offerId, "buyer");
+    if (!accepted) return handleStaleOffer();
+    setNotice("");
+    setDealPrice(accepted.price);
     setDealOfferId(offerId);
     setShowDealModal(true);
     refresh();
   };
 
   const handleBuyerCancelNegotiation = (offerId) => {
-    cancelDeal(offerId);
+    if (!cancelDeal(offerId)) return handleStaleOffer();
     postMessage("Saya batalkan proses negosiasi. Terima kasih.");
   };
 
@@ -338,12 +512,89 @@ export default function HalamanChat({ product, onBack, onNavigate, onLogout, cur
     if (dealOfferId) handleBuyerCancelNegotiation(dealOfferId);
   };
 
-  const handleDealProceed = () => {
+  // Langsung ke checkout dengan harga hasil kesepakatan (dibaca ulang dari storage)
+  const goToCheckout = (offerId) => {
+    const latest = getOffers().find((o) => o.id === offerId);
+    if (!latest || latest.status !== "accepted" || !activeConv) return handleStaleOffer();
     setShowDealModal(false);
     onNavigate &&
-      onNavigate("detail", {
-        product: { ...item, price: dealPrice, priceText: fmtRp(dealPrice), dealPrice },
+      onNavigate("checkout", {
+        product: {
+          ...item,
+          id: activeConv.itemId,
+          sellerId: activeConv.sellerId,
+          sellerName: activeConv.sellerName,
+          originalPrice: item?.price,
+          price: latest.price,
+          dealPrice: latest.price,
+          priceText: fmtRp(latest.price),
+          offerId: latest.id,
+        },
       });
+  };
+
+  const handleDealProceed = () => {
+    if (dealOfferId) goToCheckout(dealOfferId);
+  };
+
+  // ── Seller: konfirmasi COD selesai (barang diserahkan & uang diterima) ──
+  const handleSellerConfirmCOD = (transactionId) => {
+    const trx = transactions.all().find((t) => t.id === transactionId);
+    if (!trx || trx.status !== "Menunggu COD") return handleStaleOffer();
+    if (!window.confirm("Konfirmasi barang sudah diserahkan dan uang COD sudah kamu terima?")) return;
+    transactions.update(transactionId, { status: "Selesai", codConfirmedAt: new Date().toISOString() });
+    setNotice("");
+    refresh();
+  };
+
+  // ── Tukar: pemilik terima / tolak / tandai selesai ──────────────────────
+  const handleSwapAccept = (swapId) => {
+    if (!window.confirm("Terima pengajuan tukar ini? Pengajuan lain untuk barang yang sama akan otomatis ditolak.")) return;
+    if (!acceptSwap(swapId)) return handleStaleOffer();
+    setNotice("");
+    refresh();
+  };
+
+  const handleSwapReject = (swapId) => {
+    if (!rejectSwap(swapId)) return handleStaleOffer();
+    setNotice("");
+    postMessage("Maaf, pengajuan tukar ini belum bisa saya terima.");
+  };
+
+  const openProposeForm = (swapId) => {
+    setProposeFor(swapId);
+    setPropLocation(null);
+    setPropTime("");
+    setPropError("");
+  };
+
+  const handleProposeMeeting = (e, swapId) => {
+    e.preventDefault();
+    if (!propLocation) return setPropError("Pilih lokasi temu dari hasil pencarian atau gunakan lokasi saat ini.");
+    if (!propTime) return setPropError("Pilih tanggal & waktu temu.");
+    if (new Date(propTime) <= new Date()) return setPropError("Tanggal & waktu temu tidak boleh di masa lalu.");
+    if (!proposeMeeting(swapId, currentUser.username, propLocation.label, propTime, propLocation.coords)) {
+      setProposeFor(null);
+      return handleStaleOffer();
+    }
+    setProposeFor(null);
+    setNotice("");
+    refresh();
+  };
+
+  const handleAgreeMeeting = (swapId) => {
+    if (!window.confirm("Setujui lokasi & waktu temu ini?")) return;
+    if (!agreeMeeting(swapId, currentUser.username)) return handleStaleOffer();
+    setProposeFor(null);
+    setNotice("");
+    refresh();
+  };
+
+  const handleSwapComplete = (swapId) => {
+    if (!window.confirm("Konfirmasi barang sudah saling ditukar?")) return;
+    if (!completeSwap(swapId)) return handleStaleOffer();
+    setNotice("");
+    refresh();
   };
 
   const openProduct = () => {
@@ -362,7 +613,7 @@ export default function HalamanChat({ product, onBack, onNavigate, onLogout, cur
     const isRejectEntry = /menolak/i.test(entry.note || "");
 
     let label = isSellerAction ? "🏷️ Penjual mengusulkan harga" : "💰 Penawaran dari pembeli";
-    if (isAcceptEntry) label = "🤝 Harga disepakati";
+    if (isAcceptEntry) label = "Kesepakatan Tercapai!";
     else if (isRejectEntry) label = "✕ Penawaran ditolak";
 
     const bubbleColor = isAcceptEntry
@@ -397,7 +648,7 @@ export default function HalamanChat({ product, onBack, onNavigate, onLogout, cur
                 className="flex-1 py-1.5 text-[11px] font-bold text-white bg-[#2F7D5B] hover:bg-[#25664a] rounded-lg">
                 ✓ Terima
               </button>
-              <button onClick={() => setShowCounterFor(showCounterFor === offer.id ? null : offer.id)}
+              <button onClick={() => setCounterOfferTarget(offer)}
                 className="flex-1 py-1.5 text-[11px] font-bold text-amber-700 bg-amber-100 hover:bg-amber-200 rounded-lg">
                 ↔ Ganti Harga
               </button>
@@ -408,32 +659,9 @@ export default function HalamanChat({ product, onBack, onNavigate, onLogout, cur
             </div>
           )}
 
-          {sellerCanAct && showCounterFor === offer.id && (
-            <div className="flex gap-2 mt-2">
-              <div className="relative flex-1">
-                <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs text-gray-400 font-bold">Rp</span>
-                <input
-                  type="text" inputMode="numeric" placeholder="0"
-                  value={counterInputVal}
-                  onChange={(e) => {
-                    const raw = e.target.value.replace(/\D/g, "");
-                    setCounterInputVal(raw ? Number(raw).toLocaleString("id-ID") : "");
-                  }}
-                  onKeyDown={(e) => e.key === "Enter" && handleSellerCounter(offer.id)}
-                  className="w-full pl-8 pr-3 py-2 rounded-lg border border-gray-200 text-xs font-bold focus:outline-none focus:border-[#2F7D5B]"
-                  autoFocus
-                />
-              </div>
-              <button onClick={() => handleSellerCounter(offer.id)}
-                className="px-3 py-2 text-[11px] font-bold text-white bg-amber-500 hover:bg-amber-600 rounded-lg">
-                Kirim
-              </button>
-            </div>
-          )}
-
           {buyerCanAct && (
             <div className="flex flex-wrap gap-2 mt-3">
-              <button onClick={() => handleBuyerAcceptCounter(offer.id, offer.price)}
+              <button onClick={() => handleBuyerAcceptCounter(offer.id)}
                 className="flex-1 py-1.5 text-[11px] font-bold text-white bg-[#2F7D5B] hover:bg-[#25664a] rounded-lg">
                 ✓ Setuju Harga Ini
               </button>
@@ -449,9 +677,9 @@ export default function HalamanChat({ product, onBack, onNavigate, onLogout, cur
           )}
 
           {isLatest && status === "accepted" && iAmBuyer && (
-            <button onClick={() => { setDealPrice(offer.price); setDealOfferId(offer.id); setShowDealModal(true); }}
-              className="w-full mt-3 py-1.5 text-[11px] font-bold text-white bg-[#2F7D5B] hover:bg-[#25664a] rounded-lg">
-              Lanjut Bayar {fmtRp(offer.price)} →
+            <button onClick={() => goToCheckout(offer.id)}
+              className="w-full mt-3 py-2 text-xs font-bold text-white bg-[#2F7D5B] hover:bg-[#25664a] rounded-lg">
+              Lanjut ke Pembayaran
             </button>
           )}
           {isLatest && status === "accepted" && iAmSeller && (
@@ -459,6 +687,38 @@ export default function HalamanChat({ product, onBack, onNavigate, onLogout, cur
               Menunggu pembayaran dari pembeli
             </div>
           )}
+          {isLatest && status === "checked_out" && (() => {
+            const trx = transactions.all().find((x) => x.id === offer.transactionId);
+            const trxStatus = trx?.status;
+            const isCODTrx = trx?.deliveryMethod === "COD";
+            const statusText = {
+              "Menunggu COD": "Pesanan dibuat, menunggu serah terima COD",
+              Dibayar: "Sudah dibayar, menunggu pengiriman",
+              Dikirim: "Barang sedang dikirim",
+              Selesai: "Transaksi selesai",
+              Dibatalkan: "Transaksi dibatalkan",
+              "Dana Dikembalikan": "Dana dikembalikan ke pembeli",
+            }[trxStatus] || "Pesanan sudah dibuat";
+            return (
+              <>
+                <div className="mt-3 text-[11px] font-bold text-emerald-700 bg-white/70 border border-emerald-200 rounded-lg px-3 py-1.5 text-center">
+                  {statusText}
+                </div>
+                {isCODTrx && trxStatus === "Selesai" && (
+                  <p className="mt-1.5 text-[10px] text-center text-[#718096]">
+                    Pembayaran COD sudah dikonfirmasi dan uang sudah diterima penjual
+                    {trx.codConfirmedAt ? ` · ${fmtTime(trx.codConfirmedAt)}` : ""}
+                  </p>
+                )}
+                {iAmSeller && isCODTrx && trxStatus === "Menunggu COD" && (
+                  <button onClick={() => handleSellerConfirmCOD(trx.id)}
+                    className="w-full mt-2 py-2 text-xs font-bold text-white bg-[#2F7D5B] hover:bg-[#25664a] rounded-lg">
+                    Konfirmasi COD Selesai (Uang Diterima)
+                  </button>
+                )}
+              </>
+            );
+          })()}
           {isLatest && status === "cancelled" && (
             <div className="mt-3 text-[11px] font-bold text-gray-500 bg-white/70 border border-gray-200 rounded-lg px-3 py-1.5 text-center">
               Negosiasi dibatalkan
@@ -472,6 +732,187 @@ export default function HalamanChat({ product, onBack, onNavigate, onLogout, cur
           )}
           {isLatest && iAmSeller && status === "counter_seller" && (
             <p className="mt-2 text-[11px] font-semibold text-purple-700">⏳ Menunggu respons pembeli…</p>
+          )}
+        </div>
+        <span className="text-[10px] text-[#718096] mt-1 px-1">{fmtTime(t.time)}</span>
+      </div>
+    );
+  };
+
+  const renderSwapCard = (t) => {
+    const { swap } = t;
+    const me = currentUser.username;
+    const trx = getSwapTransaction(swap);
+    const trxStatus = trx?.status;
+    const isDone = trxStatus === "Selesai";
+    const isMeeting = trxStatus === SWAP_MEETING_STATUS;
+    const isCancelled = ["Dibatalkan", "Dana Dikembalikan"].includes(trxStatus);
+    const negotiating = swap.status === "Diterima" && !trx; // sedang menentukan lokasi & waktu
+    const last = latestProposal(swap);
+    const nameOf = (id) => (id === swap.ownerId ? swap.ownerName : swap.requesterName);
+    const otherName = me === swap.ownerId ? swap.requesterName : swap.ownerName;
+
+    let label = "Pengajuan Tukar";
+    let bubbleTone = "bg-sky-50 border-sky-200";
+    let labelTone = "text-sky-700";
+    if (swap.status === "Ditolak") {
+      label = swap.autoRejected ? "Pengajuan tukar ditutup" : "Pengajuan tukar ditolak";
+      bubbleTone = "bg-red-50 border-red-200";
+      labelTone = "text-red-600";
+    } else if (negotiating) {
+      label = "Pengajuan Diterima, Tentukan Lokasi & Waktu Temu";
+      bubbleTone = "bg-emerald-50 border-emerald-200";
+      labelTone = "text-emerald-700";
+    } else if (isCancelled) {
+      label = "Tukar dibatalkan";
+      bubbleTone = "bg-gray-50 border-gray-200";
+      labelTone = "text-gray-600";
+    } else if (trx) {
+      label = "Kesepakatan Tukar Tercapai";
+      bubbleTone = "bg-emerald-50 border-emerald-200";
+      labelTone = "text-emerald-700";
+    }
+
+    const canPropose = negotiating && (last ? last.by !== me : me === swap.requesterId);
+    const canAgree = negotiating && last && last.by !== me;
+    const formOpen = proposeFor === swap.id;
+
+    return (
+      <div key={t.key} className="flex flex-col items-stretch">
+        <div className={`border rounded-2xl p-3.5 ${bubbleTone}`}>
+          <p className={`text-[11px] font-bold mb-2 ${labelTone}`}>{label}</p>
+          <div className="flex gap-3">
+            {swap.offeredImage && (
+              <img src={swap.offeredImage} alt={swap.offeredName} className="w-16 h-16 rounded-xl object-cover border border-white shrink-0" />
+            )}
+            <div className="min-w-0 text-xs text-[#1F2A24]">
+              <p className="text-[10px] text-[#718096]">
+                {swap.requesterName} menawarkan untuk ditukar dengan {swap.itemTitle}:
+              </p>
+              <p className="font-bold text-sm truncate">{swap.offeredName}</p>
+              <p className="text-[11px] text-[#516057]">Kondisi: {swap.offeredCondition}</p>
+              {swap.offeredDescription && <p className="text-[11px] text-[#516057] mt-0.5 break-words">{swap.offeredDescription}</p>}
+            </div>
+          </div>
+          {swap.message && <p className="text-[11px] text-[#516057] mt-2 italic break-words">"{swap.message}"</p>}
+
+          {/* Tahap 1: pemilik menerima / menolak */}
+          {swap.status === "Menunggu" && iAmSeller && (
+            <div className="flex gap-2 mt-3">
+              <button onClick={() => handleSwapAccept(swap.id)}
+                className="flex-1 py-1.5 text-[11px] font-bold text-white bg-[#2F7D5B] hover:bg-[#25664a] rounded-lg">
+                Terima
+              </button>
+              <button onClick={() => handleSwapReject(swap.id)}
+                className="flex-1 py-1.5 text-[11px] font-bold text-red-600 bg-white border border-red-200 hover:bg-red-50 rounded-lg">
+                Tolak
+              </button>
+            </div>
+          )}
+          {swap.status === "Menunggu" && iAmBuyer && (
+            <p className="mt-2 text-[11px] font-semibold text-sky-700">Menunggu jawaban pemilik barang...</p>
+          )}
+          {swap.status === "Ditolak" && swap.autoRejected && (
+            <p className="mt-2 text-[11px] text-[#718096]">Pemilik sudah menerima pengajuan tukar lain untuk barang ini.</p>
+          )}
+
+          {/* Tahap 2: usulan lokasi & waktu temu, bergantian sampai disetujui */}
+          {(swap.proposals || []).length > 0 && (
+            <ul className="mt-3 space-y-1.5">
+              {swap.proposals.map((p, idx) => {
+                const isLast = idx === swap.proposals.length - 1;
+                return (
+                  <li key={p.at} className={`text-[11px] rounded-lg px-3 py-2 border ${
+                    isLast ? "bg-white border-emerald-200 text-[#1F2A24]" : "bg-white/50 border-transparent text-[#718096] line-through"
+                  }`}>
+                    <span className="font-semibold">{p.by === me ? "Kamu" : nameOf(p.by)} mengusulkan:</span>{" "}
+                    {p.location} · {fmtDateTime(p.time)}
+                    {isLast && (
+                      <a href={mapsLink(p.location, p.coords)} target="_blank" rel="noopener noreferrer"
+                        className="ml-1.5 font-semibold text-[#2F7D5B] underline">
+                        Lihat peta
+                      </a>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {negotiating && !last && me === swap.ownerId && (
+            <p className="mt-2 text-[11px] font-semibold text-emerald-700">
+              Menunggu {swap.requesterName} mengusulkan lokasi & waktu temu...
+            </p>
+          )}
+          {negotiating && last && last.by === me && (
+            <p className="mt-2 text-[11px] font-semibold text-emerald-700">Menunggu tanggapan {otherName}...</p>
+          )}
+          {canAgree && !formOpen && (
+            <div className="flex gap-2 mt-3">
+              <button onClick={() => handleAgreeMeeting(swap.id)}
+                className="flex-1 py-1.5 text-[11px] font-bold text-white bg-[#2F7D5B] hover:bg-[#25664a] rounded-lg">
+                Setuju
+              </button>
+              <button onClick={() => openProposeForm(swap.id)}
+                className="flex-1 py-1.5 text-[11px] font-bold text-[#2F7D5B] bg-white border border-emerald-200 hover:bg-emerald-50 rounded-lg">
+                Usulkan Lokasi Lain
+              </button>
+            </div>
+          )}
+          {canPropose && !last && !formOpen && (
+            <button onClick={() => openProposeForm(swap.id)}
+              className="w-full mt-3 py-2 text-xs font-bold text-white bg-[#2F7D5B] hover:bg-[#25664a] rounded-lg">
+              Usulkan Lokasi & Waktu Temu
+            </button>
+          )}
+          {canPropose && formOpen && (
+            <form onSubmit={(e) => handleProposeMeeting(e, swap.id)} className="mt-3 space-y-2 bg-white rounded-xl border border-emerald-200 p-3">
+              <div>
+                <p className="text-[11px] font-bold text-[#1F2A24] mb-1">Lokasi temu</p>
+                <LokasiPicker onChange={(loc) => { setPropLocation(loc); setPropError(""); }} />
+              </div>
+              <label className="block text-[11px] font-bold text-[#1F2A24]">
+                Tanggal & waktu temu
+                <input type="datetime-local" value={propTime} min={nowLocalInput()} onChange={(e) => { setPropTime(e.target.value); setPropError(""); }}
+                  className="mt-1 w-full border border-gray-200 rounded-lg px-3 py-2 text-xs font-normal focus:outline-none focus:border-[#2F7D5B]" />
+              </label>
+              {propError && <p className="text-[11px] text-red-600 font-semibold">{propError}</p>}
+              <div className="flex gap-2">
+                <button type="submit" className="flex-1 py-1.5 text-[11px] font-bold text-white bg-[#2F7D5B] hover:bg-[#25664a] rounded-lg">
+                  Kirim Usulan
+                </button>
+                <button type="button" onClick={() => setProposeFor(null)}
+                  className="flex-1 py-1.5 text-[11px] font-bold text-gray-600 bg-gray-100 hover:bg-gray-200 rounded-lg">
+                  Batal
+                </button>
+              </div>
+            </form>
+          )}
+
+          {/* Tahap 3: bertemu lalu pemilik menandai selesai */}
+          {trx && (
+            <p className="mt-3 text-[11px] text-[#1F2A24]">
+              <span className="font-semibold">Bertemu di:</span> {trx.meetingLocation}{trx.meetingTime ? ` · ${fmtDateTime(trx.meetingTime)}` : ""}
+              <a href={mapsLink(trx.meetingLocation, trx.meetingCoords)} target="_blank" rel="noopener noreferrer"
+                className="ml-1.5 font-semibold text-[#2F7D5B] underline">
+                Lihat peta
+              </a>
+            </p>
+          )}
+          {isMeeting && (
+            <div className="mt-2 text-[11px] font-bold text-emerald-700 bg-white/70 border border-emerald-200 rounded-lg px-3 py-1.5 text-center">
+              Menunggu pertemuan untuk saling tukar barang
+            </div>
+          )}
+          {isMeeting && iAmSeller && (
+            <button onClick={() => handleSwapComplete(swap.id)}
+              className="w-full mt-2 py-2 text-xs font-bold text-white bg-[#2F7D5B] hover:bg-[#25664a] rounded-lg">
+              Tukar Selesai
+            </button>
+          )}
+          {isDone && (
+            <div className="mt-2 text-[11px] font-bold text-emerald-700 bg-white/70 border border-emerald-200 rounded-lg px-3 py-1.5 text-center">
+              Tukar selesai{trx.swapCompletedAt ? ` · ${fmtTime(trx.swapCompletedAt)}` : ""}
+            </div>
           )}
         </div>
         <span className="text-[10px] text-[#718096] mt-1 px-1">{fmtTime(t.time)}</span>
@@ -573,6 +1014,7 @@ export default function HalamanChat({ product, onBack, onNavigate, onLogout, cur
           )}
           {timeline.map((t) => {
             if (t.type === "offer") return renderOfferBubble(t);
+            if (t.type === "swap") return renderSwapCard(t);
             const isMe = t.senderId === currentUser.username;
             return (
               <div key={t.key} className={`flex flex-col ${isMe ? "items-end" : "items-start"}`}>
@@ -586,6 +1028,14 @@ export default function HalamanChat({ product, onBack, onNavigate, onLogout, cur
           })}
           <div ref={messagesEndRef} />
         </div>
+
+        {notice && (
+          <div className="px-4 pb-2">
+            <p className="text-[11px] font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2" role="status">
+              {notice}
+            </p>
+          </div>
+        )}
 
         {/* Input penawaran harga (buyer) */}
         {isNegotiable && iAmBuyer && showOfferInput && (
@@ -633,7 +1083,7 @@ export default function HalamanChat({ product, onBack, onNavigate, onLogout, cur
               Tentukan titik COD
             </button>
 
-            {isNegotiable && iAmBuyer && !["pending", "counter_buyer", "accepted"].includes(activeOffer?.status) && (
+            {isNegotiable && iAmBuyer && !["pending", "counter_buyer", "accepted", "checked_out"].includes(activeOffer?.status) && (
               <button
                 onClick={() => { setShowOfferInput(true); setOfferInputVal(""); setOfferError(""); }}
                 className="px-3 py-1.5 rounded-full border border-amber-300 bg-amber-50 hover:bg-amber-100 text-[11px] font-bold text-amber-700 whitespace-nowrap flex items-center gap-1.5 transition-colors">
@@ -765,6 +1215,13 @@ export default function HalamanChat({ product, onBack, onNavigate, onLogout, cur
           </div>
         </div>
       </footer>
+
+      <SellerCounterModal
+        offer={counterOfferTarget}
+        maxPrice={item?.price}
+        onClose={() => setCounterOfferTarget(null)}
+        onSubmit={handleSellerCounter}
+      />
 
       <DealConfirmModal
         open={showDealModal}

@@ -5,11 +5,13 @@ import {
   DetailPanel, InfoList, ConfirmModal, Modal, Field, textareaCls, useStoreData, fmtRp, fmtDate, matches,
 } from "./AdminUI";
 
-export const TX_STATUSES = ["Menunggu Pembayaran", "Dibayar", "Dikirim", "Selesai", "Dibatalkan", "Dana Dikembalikan"];
+export const TX_STATUSES = ["Menunggu Pembayaran", "Menunggu COD", "Menunggu Pertemuan", "Dibayar", "Dikirim", "Selesai", "Dibatalkan", "Dana Dikembalikan"];
 
 // Langkah berikutnya per status
 const NEXT_STEP = {
   "Menunggu Pembayaran": { to: "Dibayar", label: "Konfirmasi Pembayaran" },
+  "Menunggu COD": { to: "Selesai", label: "Tandai Selesai (COD Sudah Dibayar)" },
+  "Menunggu Pertemuan": { to: "Selesai", label: "Tandai Selesai (Barang Sudah Ditukar)" },
   Dibayar: { to: "Dikirim", label: "Tandai Dikirim / Diserahkan" },
   Dikirim: { to: "Selesai", label: "Selesaikan & Teruskan Dana" },
 };
@@ -56,8 +58,8 @@ export default function AdminTransaksi({ notify, onGoTab }) {
   };
 
   const step = sel && NEXT_STEP[sel.status];
-  const canCancel = sel && ["Menunggu Pembayaran", "Dibayar"].includes(sel.status);
-  const canDispute = sel && ["Dibayar", "Dikirim"].includes(sel.status) && !selDispute;
+  const canCancel = sel && ["Menunggu Pembayaran", "Menunggu COD", "Menunggu Pertemuan", "Dibayar"].includes(sel.status);
+  const canDispute = sel && ["Menunggu COD", "Dibayar", "Dikirim"].includes(sel.status) && !selDispute;
 
   return (
     <TwoColumn

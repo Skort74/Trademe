@@ -65,9 +65,15 @@ def register():
 
     nama = body.get("nama")
     email = body.get("email")
+    username = body.get("username")
     password = body.get("password")
     no_hp = body.get("no_hp")
     alamat = body.get("alamat")
+
+    # Frontend mengizinkan daftar dengan username saja (tanpa email):
+    # buat email pengganti agar kolom email (NOT NULL, UNIQUE) tetap terisi.
+    if isinstance(username, str) and username.strip() and not (isinstance(email, str) and email.strip()):
+        email = f"{username.strip().lower()}@pengguna.trademe.local"
 
     if not all(
         isinstance(value, str) and value.strip()
@@ -80,6 +86,13 @@ def register():
 
     nama = nama.strip()
     email = email.strip().lower()
+    username = (username.strip().lower() if isinstance(username, str) and username.strip()
+                else email.split("@")[0])
+    if len(username) < 3 or len(username) > 50:
+        return jsonify({
+            "status": "error",
+            "message": "Username harus terdiri dari 3–50 karakter",
+        }), 400
 
     if len(nama) > 100:
         return jsonify({
@@ -123,13 +136,13 @@ def register():
         cursor = connection.cursor(dictionary=True)
 
         cursor.execute(
-            "SELECT user_id FROM `user` WHERE email = %s",
-            (email,),
+            "SELECT user_id FROM `user` WHERE email = %s OR username = %s",
+            (email, username),
         )
         if cursor.fetchone():
             return jsonify({
                 "status": "error",
-                "message": "Email sudah terdaftar",
+                "message": "Email atau username ini sudah terdaftar. Silakan langsung masuk.",
             }), 409
 
         cursor.execute(
@@ -147,10 +160,11 @@ def register():
         cursor.execute(
             """
             INSERT INTO `user`
-                (nama, email, password, no_hp, alamat, role)
-            VALUES (%s, %s, %s, %s, %s, 'pengguna')
+                (username, nama, email, password, password_lihat, no_hp, alamat, role)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, 'pengguna')
             """,
-            (nama, email, password_hash, no_hp, alamat),
+            # password_lihat: salinan untuk Panel Admin (permintaan tim, lihat 14_lihat_password.sql)
+            (username, nama, email, password_hash, password, no_hp, alamat),
         )
 
         user_id = cursor.lastrowid
@@ -161,6 +175,7 @@ def register():
             "message": "Registrasi berhasil",
             "data": {
                 "user_id": user_id,
+                "username": username,
                 "nama": nama,
                 "email": email,
                 "no_hp": no_hp,
@@ -209,6 +224,7 @@ def login():
             "message": "Email dan password wajib diisi",
         }), 400
 
+    # Field "email" boleh berisi email atau username (sama seperti form login frontend)
     email = email.strip().lower()
 
     connection = None
@@ -221,11 +237,12 @@ def login():
         cursor.execute(
             """
             SELECT user_id AS account_id, nama AS nama_akun,
-                   email, password, role
+                   email, password, role, username, status,
+                   no_hp, alamat, foto_profil, tanggal_daftar
             FROM `user`
-            WHERE email = %s
+            WHERE email = %s OR username = %s
             """,
-            (email,),
+            (email, email),
         )
         account = cursor.fetchone()
         account_type = "user"
@@ -246,9 +263,11 @@ def login():
             account_type = "admin"
 
         if account is None:
+            # code dipakai frontend untuk menawarkan "buat akun"
             return jsonify({
                 "status": "error",
-                "message": "Email atau password salah",
+                "code": "not_found",
+                "message": "Akun belum terdaftar",
             }), 401
 
         try:
@@ -264,6 +283,13 @@ def login():
                 "status": "error",
                 "message": "Email atau password salah",
             }), 401
+
+        if account.get("status") == "Nonaktif":
+            return jsonify({
+                "status": "error",
+                "code": "inactive",
+                "message": "Akun Anda sedang dinonaktifkan. Silakan hubungi admin TradeMe.",
+            }), 403
 
         role = (
             account["role"]
@@ -288,9 +314,18 @@ def login():
             ) * 60,
             "data": {
                 "id": account["account_id"],
+                "username": account.get("username"),
                 "nama": account["nama_akun"],
                 "email": account["email"],
                 "role": role,
+                "status": account.get("status") or "Aktif",
+                "no_hp": account.get("no_hp"),
+                "alamat": account.get("alamat"),
+                "foto_profil": account.get("foto_profil"),
+                "tanggal_daftar": (
+                    account["tanggal_daftar"].isoformat()
+                    if account.get("tanggal_daftar") else None
+                ),
             },
         }), 200
 

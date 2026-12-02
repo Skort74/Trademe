@@ -1,41 +1,19 @@
-import React, { useEffect, useState, useRef } from 'react';
+import React, { useState, useRef } from 'react';
+import { getSellerOf, ensureConversation } from './utils/chat';
+import { createSwap } from './utils/swap';
+import { compressImage } from './utils/image';
 
-const KOORDINAT_DEFAULT_SURABAYA = {
-  latitude: -7.2575,
-  longitude: 112.7521
-};
-
-const formatAlamatRekomendasi = (properties = {}) => {
-  const bagianAlamat = [
-    properties.street,
-    properties.district,
-    properties.city,
-    properties.state
-  ].filter(Boolean);
-
-  return [...new Set(bagianAlamat)].join(', ');
-};
-
-const HalamanAjukanTukar = ({ product, onBack, onNavigate }) => {
+const HalamanAjukanTukar = ({ product, onBack, onNavigate, currentUser }) => {
   const [pesan, setPesan] = useState('');
   const [manualNamaBarang, setManualNamaBarang] = useState('');
   const [manualDeskripsi, setManualDeskripsi] = useState('');
   const [manualKondisi, setManualKondisi] = useState('Baik');
   const [previewImage, setPreviewImage] = useState(null);
   
-  // State Lokasi (Ketik & Hasil Konfirmasi)
-  const [inputLokasi, setInputLokasi] = useState('');
-  const [lokasiTerkonfirmasi, setLokasiTerkonfirmasi] = useState('');
-  const [koordinatLokasi, setKoordinatLokasi] = useState(null);
-  const [sedangMencariLokasi, setSedangMencariLokasi] = useState(false);
-  const [pesanLokasi, setPesanLokasi] = useState('');
-  const [rekomendasiLokasi, setRekomendasiLokasi] = useState([]);
-  const [sedangMencariRekomendasi, setSedangMencariRekomendasi] = useState(false);
-  const [errorRekomendasi, setErrorRekomendasi] = useState('');
-  const [pencarianLokasiAktif, setPencarianLokasiAktif] = useState(false);
-
   // State untuk Pop-up Sukses
   const [isSuccess, setIsSuccess] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const photoFileRef = useRef(null); // file asli, dikompres saat kirim agar ringan disimpan
 
   const fileInputRef = useRef(null);
 
@@ -53,7 +31,7 @@ const HalamanAjukanTukar = ({ product, onBack, onNavigate }) => {
     ...(product || {}),      
     nama: product?.nama || product?.title || defaultProduct.nama,
     foto: product?.foto || product?.image || defaultProduct.foto,
-    pemilik: product?.pemilik || product?.seller || defaultProduct.pemilik,
+    pemilik: getSellerOf(product).name,
     lokasi: product?.lokasi || product?.location || defaultProduct.lokasi,
     kondisi: product?.kondisi || product?.condition || defaultProduct.kondisi,
     deskripsi: product?.deskripsi || product?.description || defaultProduct.deskripsi
@@ -62,6 +40,7 @@ const HalamanAjukanTukar = ({ product, onBack, onNavigate }) => {
   // -- LOGIKA UPLOAD --
   const processFile = (file) => {
     if (file && file.type.startsWith('image/')) {
+      photoFileRef.current = file;
       const reader = new FileReader();
       reader.onloadend = () => setPreviewImage(reader.result);
       reader.readAsDataURL(file);
@@ -93,166 +72,51 @@ const HalamanAjukanTukar = ({ product, onBack, onNavigate }) => {
     if (file) processFile(file);
   };
 
-  // -- LOGIKA MAPS & VALIDASI --
-  const handleKonfirmasiLokasi = (e) => {
+  const isOwnItem = !!currentUser && currentUser.username === getSellerOf(product).id;
+
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!inputLokasi.trim()) {
-      alert("Silakan ketik nama lokasi terlebih dahulu.");
+    if (isOwnItem || isSubmitting) return;
+    if (!currentUser) {
+      alert("Silakan masuk terlebih dahulu untuk mengajukan tukar.");
       return;
     }
-    setKoordinatLokasi(null);
-    setPesanLokasi('');
-    setLokasiTerkonfirmasi(inputLokasi);
-    setPencarianLokasiAktif(false);
-    setRekomendasiLokasi([]);
-    alert("Lokasi berhasil dikunci!");
-  };
-
-  const handleGunakanLokasiSaatIni = (e) => {
-    e.preventDefault();
-
-    if (!navigator.geolocation) {
-      setPesanLokasi('Browser ini tidak mendukung pendeteksian lokasi. Silakan cari lokasi secara manual.');
-      return;
-    }
-
-    setSedangMencariLokasi(true);
-    setPesanLokasi('Mengambil lokasi perangkat...');
-    setPencarianLokasiAktif(false);
-    setRekomendasiLokasi([]);
-
-    navigator.geolocation.getCurrentPosition(
-      ({ coords }) => {
-        const koordinat = {
-          latitude: coords.latitude,
-          longitude: coords.longitude
-        };
-        const koordinatTeks = `${coords.latitude.toFixed(6)}, ${coords.longitude.toFixed(6)}`;
-
-        setKoordinatLokasi(koordinat);
-        setInputLokasi('Lokasi saya saat ini');
-        setLokasiTerkonfirmasi(`Lokasi saat ini (${koordinatTeks})`);
-        setPesanLokasi('Lokasi ditemukan. Peta sudah diarahkan ke posisi kamu.');
-        setSedangMencariLokasi(false);
-      },
-      (error) => {
-        const pesanError = {
-          1: 'Izin lokasi ditolak. Aktifkan izin lokasi di browser, lalu coba lagi.',
-          2: 'Lokasi tidak dapat ditemukan. Pastikan GPS atau layanan lokasi perangkat aktif.',
-          3: 'Pencarian lokasi terlalu lama. Silakan coba lagi.'
-        };
-
-        setPesanLokasi(pesanError[error.code] || 'Terjadi kesalahan saat mengambil lokasi. Silakan coba lagi.');
-        setSedangMencariLokasi(false);
-      },
-      {
-        enableHighAccuracy: true,
-        timeout: 15000,
-        maximumAge: 0
-      }
-    );
-  };
-
-  const handleInputLokasiChange = (e) => {
-    setInputLokasi(e.target.value);
-    setKoordinatLokasi(null);
-    setLokasiTerkonfirmasi('');
-    setPesanLokasi('');
-    setPencarianLokasiAktif(true);
-  };
-
-  const handlePilihRekomendasi = (rekomendasi) => {
-    const [longitude, latitude] = rekomendasi.geometry.coordinates;
-    const namaLokasi = rekomendasi.properties.name || rekomendasi.properties.street || 'Lokasi pilihan';
-    const alamatLokasi = formatAlamatRekomendasi(rekomendasi.properties);
-    const labelLokasi = alamatLokasi ? `${namaLokasi}, ${alamatLokasi}` : namaLokasi;
-
-    setInputLokasi(labelLokasi);
-    setKoordinatLokasi({ latitude, longitude });
-    setLokasiTerkonfirmasi(labelLokasi);
-    setPesanLokasi('Lokasi rekomendasi dipilih. Peta sudah diarahkan ke titik tersebut.');
-    setPencarianLokasiAktif(false);
-    setRekomendasiLokasi([]);
-    setErrorRekomendasi('');
-  };
-
-  useEffect(() => {
-    const kataKunci = inputLokasi.trim();
-
-    if (!pencarianLokasiAktif || kataKunci.length < 3) {
-      setRekomendasiLokasi([]);
-      setSedangMencariRekomendasi(false);
-      setErrorRekomendasi('');
-      return undefined;
-    }
-
-    const controller = new AbortController();
-    const titikFokus = koordinatLokasi || KOORDINAT_DEFAULT_SURABAYA;
-
-    setSedangMencariRekomendasi(true);
-    setErrorRekomendasi('');
-
-    const timer = setTimeout(async () => {
-      try {
-        const params = new URLSearchParams({
-          q: kataKunci,
-          lat: String(titikFokus.latitude),
-          lon: String(titikFokus.longitude),
-          limit: '6',
-          countrycode: 'ID'
-        });
-        const response = await fetch(`https://photon.komoot.io/api/?${params.toString()}`, {
-          signal: controller.signal
-        });
-
-        if (!response.ok) {
-          throw new Error('Pencarian lokasi gagal');
-        }
-
-        const data = await response.json();
-        setRekomendasiLokasi(Array.isArray(data.features) ? data.features : []);
-      } catch (error) {
-        if (error.name !== 'AbortError') {
-          setRekomendasiLokasi([]);
-          setErrorRekomendasi('Rekomendasi tempat belum dapat dimuat. Silakan coba lagi.');
-        }
-      } finally {
-        if (!controller.signal.aborted) {
-          setSedangMencariRekomendasi(false);
-        }
-      }
-    }, 450);
-
-    return () => {
-      clearTimeout(timer);
-      controller.abort();
-    };
-  }, [inputLokasi, pencarianLokasiAktif, koordinatLokasi]);
-
-  const handleSubmit = (e) => {
-    e.preventDefault();
     if (!previewImage) {
       alert("Silakan unggah foto barangmu terlebih dahulu.");
       return;
     }
-    if (!lokasiTerkonfirmasi) {
-      alert("Silakan pilih lokasi pertemuan terlebih dahulu.");
-      return;
+
+    setIsSubmitting(true);
+    try {
+      const offeredImage = photoFileRef.current ? await compressImage(photoFileRef.current, 600) : previewImage;
+      const seller = getSellerOf(product);
+      const swap = createSwap({
+        itemId: product?.id,
+        itemTitle: barangTarget.nama,
+        itemImage: barangTarget.foto,
+        ownerId: seller.id,
+        ownerName: seller.name,
+        requesterId: currentUser.username,
+        requesterName: currentUser.fullName || currentUser.username,
+        offeredName: manualNamaBarang.trim(),
+        offeredCondition: manualKondisi,
+        offeredDescription: manualDeskripsi.trim(),
+        offeredImage,
+        message: pesan.trim(),
+      });
+      if (!swap) {
+        alert("Kamu masih punya pengajuan tukar yang menunggu jawaban untuk barang ini. Cek di menu Chat.");
+        return;
+      }
+      // Pastikan percakapan ada agar pengajuan langsung muncul di chat kedua pihak
+      ensureConversation(product, currentUser);
+      setIsSuccess(true);
+    } catch (err) {
+      alert("Gagal mengirim pengajuan. Coba gunakan foto lain atau ukuran yang lebih kecil.");
+    } finally {
+      setIsSubmitting(false);
     }
-    
-    // Di sini Anda bisa menambahkan logika untuk mengirim data ke API/Backend nanti
-    // const dataAjuan = { ... };
-    // console.log("Data berhasil disubmit:", dataAjuan);
-
-    // Tampilkan Pop-up Sukses
-    setIsSuccess(true);
   };
-
-  // URL Google Maps untuk Iframe
-  const queryPeta = koordinatLokasi
-    ? `${koordinatLokasi.latitude},${koordinatLokasi.longitude}`
-    : inputLokasi || 'Surabaya';
-  const mapUrl = `https://maps.google.com/maps?q=${encodeURIComponent(queryPeta)}&t=&z=17&ie=UTF8&iwloc=&output=embed`;
 
   return (
     <div className="min-h-screen bg-[#FDFDFD] py-8 px-4 font-sans text-gray-800">
@@ -347,129 +211,16 @@ const HalamanAjukanTukar = ({ product, onBack, onNavigate }) => {
             </div>
           </div>
 
-          {/* KARTU LOKASI PERTEMUAN (MAPS & VALIDASI) */}
-          <div className="bg-white border border-gray-200 rounded-2xl p-6 shadow-sm">
-            <h3 className="font-bold text-gray-800 mb-1">Lokasi Pertemuan (COD)</h3>
-            <p className="text-xs text-gray-500 mb-3">Ketik nama tempat lalu tekan Enter, atau gunakan lokasi perangkat untuk menentukan titik temu.</p>
-            
-            <div className="flex flex-col sm:flex-row gap-2 mb-4">
-              <div className="relative flex-1">
-                <input
-                  type="text"
-                  placeholder="Contoh: Tunjungan Surabaya"
-                  value={inputLokasi}
-                  onChange={handleInputLokasiChange}
-                  onFocus={() => {
-                    if (inputLokasi.trim().length >= 3 && !lokasiTerkonfirmasi) {
-                      setPencarianLokasiAktif(true);
-                    }
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') handleKonfirmasiLokasi(e);
-                  }}
-                  autoComplete="off"
-                  role="combobox"
-                  aria-autocomplete="list"
-                  aria-expanded={pencarianLokasiAktif && inputLokasi.trim().length >= 3}
-                  aria-controls="rekomendasi-lokasi-listbox"
-                  className="w-full border border-gray-300 rounded-xl px-4 py-2.5 text-sm focus:border-[#2F7D5B]"
-                />
-
-                {pencarianLokasiAktif && inputLokasi.trim().length >= 3 && (
-                  <div id="rekomendasi-lokasi-listbox" className="absolute z-30 left-0 right-0 top-full mt-1 bg-white border border-gray-200 rounded-xl shadow-lg overflow-hidden" role="listbox">
-                    {sedangMencariRekomendasi && (
-                      <div className="px-4 py-3 text-xs text-gray-500 flex items-center gap-2">
-                        <span className="w-3.5 h-3.5 border-2 border-gray-300 border-t-[#2F7D5B] rounded-full animate-spin" />
-                        Mencari rekomendasi tempat...
-                      </div>
-                    )}
-
-                    {!sedangMencariRekomendasi && errorRekomendasi && (
-                      <div className="px-4 py-3 text-xs text-amber-700">{errorRekomendasi}</div>
-                    )}
-
-                    {!sedangMencariRekomendasi && !errorRekomendasi && rekomendasiLokasi.length === 0 && (
-                      <div className="px-4 py-3 text-xs text-gray-500">Tidak ada rekomendasi tempat yang ditemukan.</div>
-                    )}
-
-                    {!sedangMencariRekomendasi && rekomendasiLokasi.map((rekomendasi) => {
-                      const alamat = formatAlamatRekomendasi(rekomendasi.properties);
-                      const nama = rekomendasi.properties.name || rekomendasi.properties.street || 'Lokasi tanpa nama';
-
-                      return (
-                        <button
-                          key={`${rekomendasi.properties.osm_type}-${rekomendasi.properties.osm_id}`}
-                          type="button"
-                          role="option"
-                          aria-selected="false"
-                          onClick={() => handlePilihRekomendasi(rekomendasi)}
-                          className="w-full px-4 py-3 flex items-start gap-3 text-left border-b border-gray-100 last:border-b-0 hover:bg-[#F3F8F5] transition-colors"
-                        >
-                          <span className="mt-0.5 text-[#2F7D5B]">
-                            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 21s6-5.33 6-11a6 6 0 10-12 0c0 5.67 6 11 6 11z" />
-                              <circle cx="12" cy="10" r="2" strokeWidth="2" />
-                            </svg>
-                          </span>
-                          <span className="min-w-0">
-                            <span className="block text-sm font-semibold text-gray-800 truncate">{nama}</span>
-                            {alamat && <span className="block text-xs text-gray-500 mt-0.5 truncate">{alamat}</span>}
-                          </span>
-                        </button>
-                      );
-                    })}
-
-                    {!sedangMencariRekomendasi && rekomendasiLokasi.length > 0 && (
-                      <div className="px-4 py-2 bg-gray-50 text-[10px] text-gray-400 text-right">
-                        Data lokasi © OpenStreetMap contributors
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-              <button 
-                type="button" 
-                onClick={handleGunakanLokasiSaatIni}
-                disabled={sedangMencariLokasi}
-                className="px-5 py-2.5 bg-[#EAF5EF] text-[#2F7D5B] border border-[#2F7D5B] rounded-xl font-bold text-sm hover:bg-[#2F7D5B] hover:text-white transition-colors disabled:opacity-60 disabled:cursor-wait"
-              >
-                {sedangMencariLokasi ? 'Mencari lokasi...' : 'Gunakan lokasi saat ini'}
-              </button>
-            </div>
-
-            {pesanLokasi && (
-              <p className={`text-xs mb-4 ${koordinatLokasi ? 'text-green-700' : 'text-amber-700'}`} role="status">
-                {pesanLokasi}
-              </p>
-            )}
-
-            {lokasiTerkonfirmasi && (
-              <div className="mb-4 p-3 bg-green-50 border border-green-200 rounded-xl flex items-center gap-2 text-green-800 text-sm font-semibold">
-                <span>✅</span> Lokasi Terpilih: {lokasiTerkonfirmasi}
-              </div>
-            )}
-
-            <div className="w-full h-64 rounded-xl overflow-hidden border border-gray-200 bg-gray-100">
-              <iframe 
-                title="Peta Lokasi"
-                width="100%" 
-                height="100%" 
-                frameBorder="0" 
-                style={{ border: 0 }}
-                src={mapUrl}
-                allowFullScreen
-              ></iframe>
-            </div>
-            <p className="text-[11px] text-center text-gray-400 mt-2">Geser peta atau ganti teks di atas untuk mencari titik temu.</p>
-          </div>
-
           {/* PESAN */}
           <div className="bg-white border border-gray-200 rounded-2xl p-6 shadow-sm">
             <h3 className="font-bold text-gray-800 mb-1">Pesan Tambahan (Opsional)</h3>
-            <textarea placeholder="Halo Mas Budi, saya tertarik menukar meja saya..." value={pesan} onChange={(e) => setPesan(e.target.value)} className="w-full border border-gray-300 rounded-xl p-3 text-sm focus:border-[#2F7D5B] resize-none" rows="2" />
+            <textarea placeholder={`Halo ${barangTarget.pemilik.split(' ')[0]}, saya tertarik menukar barang saya dengan ${barangTarget.nama}...`} value={pesan} onChange={(e) => setPesan(e.target.value)} className="w-full border border-gray-300 rounded-xl p-3 text-sm focus:border-[#2F7D5B] resize-none" rows="2" />
           </div>
 
-          <button type="submit" className="w-full bg-[#2F7D5B] hover:bg-[#25684B] text-white font-bold py-3.5 rounded-xl transition-all shadow-sm flex items-center justify-center gap-2">
+          {isOwnItem && (
+            <p className="text-sm text-center text-red-600">Anda tidak bisa mengajukan tukar untuk barang milik sendiri.</p>
+          )}
+          <button type="submit" disabled={isOwnItem || isSubmitting} className="w-full bg-[#2F7D5B] hover:bg-[#25684B] text-white font-bold py-3.5 rounded-xl transition-all shadow-sm flex items-center justify-center gap-2 disabled:bg-gray-400 disabled:cursor-not-allowed">
             Kirim Pengajuan Tukar
           </button>
         </form>
@@ -486,14 +237,23 @@ const HalamanAjukanTukar = ({ product, onBack, onNavigate }) => {
             </div>
             <h2 className="text-xl font-bold text-gray-800 mb-2">Pengajuan Terkirim!</h2>
             <p className="text-sm text-gray-500 mb-6 leading-relaxed">
-              Pengajuan tukar barang Anda telah berhasil dikirim ke penjual. Silakan cek menu pesan nanti untuk melihat balasannya.
+              Pengajuan tukar sudah dikirim ke {barangTarget.pemilik}. Jawabannya akan muncul di Chat.
             </p>
-            <button 
+            <button
               onClick={() => {
                 setIsSuccess(false);
-                if (onNavigate) onNavigate('home'); // Kembali ke beranda
+                if (onNavigate) onNavigate('chat', { product });
               }}
               className="w-full bg-[#2F7D5B] hover:bg-[#25684B] text-white font-bold py-3 rounded-xl transition-colors cursor-pointer"
+            >
+              Buka Chat
+            </button>
+            <button
+              onClick={() => {
+                setIsSuccess(false);
+                if (onNavigate) onNavigate('home');
+              }}
+              className="w-full mt-2 border border-gray-200 hover:bg-gray-50 text-gray-700 font-bold py-3 rounded-xl transition-colors cursor-pointer"
             >
               Kembali ke Beranda
             </button>

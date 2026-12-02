@@ -5,7 +5,25 @@ import AdminTransaksi from "./admin/AdminTransaksi";
 import AdminYayasan from "./admin/AdminYayasan";
 import AdminVerifPenerima from "./admin/AdminVerifPenerima";
 import { initials } from "./admin/AdminUI";
-import { getAdminItems, saveAdminItems, ADMIN_ITEMS_KEY, STORE_EVENT } from "./utils/adminStore";
+import {
+  getAdminItems,
+  saveAdminItems,
+  syncAdminItems,
+  adminCreateItem,
+  adminUpdateItem,
+  adminDeleteItem,
+  ADMIN_ITEMS_KEY,
+  STORE_EVENT,
+} from "./utils/adminStore";
+
+// Perubahan tampil langsung; bila server menolak, beri tahu admin lalu kembalikan ke data server
+const persist = (promise) =>
+  promise
+    .then(() => syncAdminItems())
+    .catch((err) => {
+      alert(`Perubahan gagal disimpan ke server: ${err.message}`);
+      syncAdminItems();
+    });
 
 // eslint-disable-next-line no-unused-vars -- dipakai di blok preset gambar yang sedang dinonaktifkan
 const PRESET_IMAGES = [
@@ -23,6 +41,7 @@ export default function PanelAdminBarang({ onNavigate, currentUser, onLogout }) 
   const [selectedJenis, setSelectedJenis] = useState("Semua");
   const [selectedStatus, setSelectedStatus] = useState("Semua");
   const [actionNotice, setActionNotice] = useState(null);
+  const [resultPopup, setResultPopup] = useState(null); // { type: "setujui" | "tolak", text }
   const [uploadFileName, setUploadFileName] = useState("");
 
   // Data barang tersimpan di localStorage (lihat utils/adminStore.js)
@@ -188,7 +207,8 @@ export default function PanelAdminBarang({ onNavigate, currentUser, onLogout }) 
     }
 
     if (modalMode === "create") {
-      const newId = items.length > 0 ? Math.max(...items.map((i) => i.id)) + 1 : 1;
+      // id sementara (negatif) sampai server memberi id asli
+      const newId = items.length > 0 ? Math.min(0, ...items.map((i) => i.id)) - 1 : -1;
       const newItem = {
         ...formData,
         id: newId,
@@ -197,11 +217,21 @@ export default function PanelAdminBarang({ onNavigate, currentUser, onLogout }) 
       setItems((prev) => [newItem, ...prev]);
       setSelectedId(newId);
       triggerNotice("create", `Barang baru "${newItem.barang}" berhasil ditambahkan!`);
+      persist(
+        adminCreateItem(newItem).then((saved) => {
+          if (!saved) return;
+          setItems((prev) => prev.map((i) => (i.id === newId ? saved : i)));
+          setSelectedId((cur) => (cur === newId ? saved.id : cur));
+        })
+      );
     } else {
       setItems((prev) =>
-        prev.map((item) => (item.id === formData.id ? { ...formData } : item))
+        // Gabung, jangan ganti: formData tidak memuat pemilikId/harga/nego/lokasi/lelang dll.
+        prev.map((item) => (item.id === formData.id ? { ...item, ...formData } : item))
       );
       triggerNotice("update", `Data barang "${formData.barang}" berhasil diperbarui!`);
+      const { id, ...patch } = formData;
+      persist(adminUpdateItem(id, patch));
     }
 
     setIsModalOpen(false);
@@ -229,6 +259,7 @@ export default function PanelAdminBarang({ onNavigate, currentUser, onLogout }) 
       }
     }
 
+    persist(adminDeleteItem(itemToDelete.id));
     setItemToDelete(null);
     setIsDetailOpen(false);
     triggerNotice("delete", `Barang "${deletedName}" berhasil dihapus.`);
@@ -242,6 +273,7 @@ export default function PanelAdminBarang({ onNavigate, currentUser, onLogout }) 
         item.id === selectedItem.id ? { ...item, catatan: currentNote } : item
       )
     );
+    persist(adminUpdateItem(selectedItem.id, { catatan: currentNote }));
     triggerNotice("update", `Catatan kurasi untuk "${selectedItem.barang}" berhasil disimpan.`);
   };
 
@@ -256,12 +288,15 @@ export default function PanelAdminBarang({ onNavigate, currentUser, onLogout }) 
           : item
       )
     );
-    triggerNotice(
-      statusType,
-      `Barang "${selectedItem.barang}" berhasil di-${
-        statusType === "setujui" ? "setujui" : "tolak"
-      }.`
-    );
+    persist(adminUpdateItem(selectedItem.id, { kurasi: newStatus, catatan: currentNote }));
+    setIsDetailOpen(false);
+    setResultPopup({
+      type: statusType,
+      text:
+        statusType === "setujui"
+          ? `Barang "${selectedItem.barang}" berhasil disetujui dan sekarang tampil di beranda.`
+          : `Barang "${selectedItem.barang}" berhasil ditolak dan tidak akan tampil di beranda.`,
+    });
   };
 
   const triggerNotice = (type, text) => {
@@ -668,33 +703,14 @@ export default function PanelAdminBarang({ onNavigate, currentUser, onLogout }) 
                   <p className="text-[#2F7D5B] text-[9px] font-extrabold tracking-[0.137em] uppercase">
                     DETAIL KURASI
                   </p>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setIsDetailOpen(false)}
-                      className="w-6 h-6 rounded-full text-[11px] font-bold text-[#56635B] bg-[#EDF2EF] hover:bg-[#DCE6DF] transition-colors cursor-pointer"
-                      aria-label="Tutup detail"
-                    >
-                      ×
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleOpenEdit(selectedItem)}
-                      className="px-2 py-0.5 rounded text-[9px] font-semibold text-blue-600 bg-blue-50 hover:bg-blue-100 transition-colors cursor-pointer"
-                    >
-                      ✎ Edit Data
-                    </button>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        setIsDetailOpen(false);
-                        handlePromptDelete(selectedItem, e);
-                      }}
-                      className="px-2 py-0.5 rounded text-[9px] font-semibold text-red-600 bg-red-50 hover:bg-red-100 transition-colors cursor-pointer"
-                    >
-                      ✕ Hapus
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setIsDetailOpen(false)}
+                    className="w-7 h-7 rounded-full text-sm font-bold text-[#56635B] bg-[#EDF2EF] hover:bg-[#DCE6DF] transition-colors cursor-pointer"
+                    aria-label="Tutup detail"
+                  >
+                    ×
+                  </button>
                 </div>
 
                 {/* Item Image */}
@@ -780,6 +796,64 @@ export default function PanelAdminBarang({ onNavigate, currentUser, onLogout }) 
                     Tolak
                   </button>
                 </div>
+
+                {/* Aksi data: Edit & Hapus */}
+                <div className="flex items-center gap-2 mt-3 pt-3 border-t border-[#E8EDE9]">
+                  <button
+                    type="button"
+                    onClick={() => handleOpenEdit(selectedItem)}
+                    className="cursor-pointer flex-1 h-[32px] rounded-lg border border-[#DCE6DF] bg-white text-[#1F2A24] text-[10px] font-bold hover:bg-[#F8FAF9] transition-colors"
+                  >
+                    Edit Data
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      setIsDetailOpen(false);
+                      handlePromptDelete(selectedItem, e);
+                    }}
+                    className="cursor-pointer flex-1 h-[32px] rounded-lg border border-[#EFC8CB] bg-white text-[#A83F49] text-[10px] font-bold hover:bg-[#FAE8E8] transition-colors"
+                  >
+                    Hapus Barang
+                  </button>
+                </div>
+              </div>
+            </section>
+          )}
+
+          {/* ================= POPUP HASIL SETUJUI / TOLAK ================= */}
+          {resultPopup && (
+            <section
+              className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4 backdrop-blur-sm"
+              onMouseDown={() => setResultPopup(null)}
+            >
+              <div
+                role="alertdialog"
+                aria-modal="true"
+                aria-labelledby="result-popup-title"
+                onMouseDown={(e) => e.stopPropagation()}
+                className="w-[360px] max-w-full bg-white border border-[#DCE6DF] rounded-[15px] p-6 shadow-2xl text-center"
+              >
+                <div
+                  className={`mx-auto mb-3 w-12 h-12 rounded-full flex items-center justify-center text-xl font-bold ${
+                    resultPopup.type === "setujui" ? "bg-[#E5F2EB] text-[#1F6044]" : "bg-[#FAE8E8] text-[#A83F49]"
+                  }`}
+                  aria-hidden="true"
+                >
+                  {resultPopup.type === "setujui" ? "✓" : "×"}
+                </div>
+                <h3 id="result-popup-title" className="text-[15px] font-bold text-[#1F2A24]">
+                  {resultPopup.type === "setujui" ? "Barang Disetujui" : "Barang Ditolak"}
+                </h3>
+                <p className="text-xs text-[#66736C] mt-1.5 leading-relaxed">{resultPopup.text}</p>
+                <button
+                  type="button"
+                  autoFocus
+                  onClick={() => setResultPopup(null)}
+                  className="cursor-pointer mt-5 w-full h-[36px] rounded-lg bg-[#2F7D5B] hover:bg-[#25664a] text-white text-xs font-bold transition-colors"
+                >
+                  Oke
+                </button>
               </div>
             </section>
           )}

@@ -1,5 +1,9 @@
 import React, { useState, useEffect } from "react";
+<<<<<<< HEAD
 import api from "./api/client";
+=======
+import { registerUser, registerAccount } from "./utils/auth";
+>>>>>>> c0074d205cd1fd99b1ba3b0985769b29c9768d4b
 
 export default function HalamanBuatAkun({
   onNavigate,
@@ -53,6 +57,7 @@ export default function HalamanBuatAkun({
 
     setIsLoading(true);
 
+<<<<<<< HEAD
     try {
       const payload = {
         nama: cleanName,
@@ -81,6 +86,34 @@ export default function HalamanBuatAkun({
     } finally {
       setIsLoading(false);
     }
+=======
+    const result = await registerAccount({
+      fullName: cleanName,
+      email: cleanEmail,
+      password: password,
+    });
+    setIsLoading(false);
+
+    if (!result.success) {
+      setErrorMsg(result.message);
+      return;
+    }
+
+    setSuccessMsg("Akun berhasil dibuat! Mengalihkan ke halaman login...");
+
+    // Tunggu sejenak lalu arahkan kembali ke Login dengan prefill email & pesan panduan
+    setTimeout(() => {
+      if (onRegisterSuccess) {
+        onRegisterSuccess(result.user);
+      }
+      if (onNavigate) {
+        onNavigate("login", {
+          initialEmail: cleanEmail,
+          initialNotice: `Akun "${cleanEmail}" berhasil didaftarkan! Silakan masukkan kata sandi untuk masuk.`,
+        });
+      }
+    }, 900);
+>>>>>>> c0074d205cd1fd99b1ba3b0985769b29c9768d4b
   };
 
   const handleGoogleRegister = async () => {

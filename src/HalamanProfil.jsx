@@ -1,20 +1,80 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import "./HalamanProfil.css";
-import { getAdminItems, STORE_EVENT } from "./utils/adminStore";
+import { getAdminItems, STORE_EVENT, transactions as transactionStore } from "./utils/adminStore";
 import { compressImage } from "./utils/image";
 import BarangDetailModal from "./BarangDetailModal";
+import { useUnreadChatCount } from "./utils/chat";
 
-const INITIAL_LISTINGS = [
-  { id: 1, name: "Set Meja Teras", type: "Jual", status: "Aktif", image: "/images/meja-jati.jpg", condition: "Baik", location: "Surabaya" },
-  { id: 2, name: "Rak Buku Serbaguna", type: "Donasi", status: "Dalam kurasi", image: "/ImageMejaBelajarKayu.png", condition: "Baik", location: "Surabaya" },
-  { id: 3, name: "Kursi Cafe Minimalis", type: "Lelang", status: "Aktif", image: "/images/kursi-cafe.jpg", condition: "Sangat baik", location: "Surabaya" },
-];
+function formatRupiah(value) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return null;
+  return `Rp${number.toLocaleString("id-ID")}`;
+}
 
-const TRANSACTIONS = [
-  { id: 1, name: "Sepeda Kota Vintage", type: "Pembelian", status: "Menunggu COD" },
-  { id: 2, name: "Meja Kayu Jati", type: "Penukaran", status: "Selesai" },
-  { id: 3, name: "Kursi Cafe", type: "Lelang", status: "Penawaran aktif" },
-];
+function formatWaktu(value) {
+  if (!value) return null;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return String(value);
+  return date.toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "short" });
+}
+
+function TransactionDetail({ trx }) {
+  const rows = [
+    ["Kode transaksi", trx.code],
+    ["Penjual", trx.sellerName],
+    ["Tanggal pesanan", formatWaktu(trx.createdAt)],
+    ["Metode serah terima", trx.deliveryMethod],
+    [trx.deliveryMethod === "Delivery" ? "Alamat pengiriman" : "Titik temu", trx.meetingLocation],
+    ["Waktu pertemuan", formatWaktu(trx.meetingTime)],
+    ["Metode pembayaran", trx.paymentMethod],
+  ].filter(([, value]) => value);
+
+  const priceRows = [
+    ["Harga barang", formatRupiah(trx.amount)],
+    ["Biaya layanan", formatRupiah(trx.serviceFee)],
+  ].filter(([, value]) => value && trx.amount != null);
+  const total = trx.total != null ? formatRupiah(trx.total) : null;
+
+  return (
+    <>
+      {rows.length > 0 && (
+        <dl className="mt-4 grid grid-cols-1 gap-3 rounded-xl border border-[#E8EDE9] bg-[#F8FAF9] p-4 text-xs sm:grid-cols-2">
+          {rows.map(([label, value]) => (
+            <div key={label}>
+              <dt className="text-[#7A8780]">{label}</dt>
+              <dd className="mt-0.5 font-bold text-[#1F2A24] break-words">{value}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+
+      {(priceRows.length > 0 || total) && (
+        <div className="mt-4 rounded-xl border border-[#E8EDE9] p-4 text-xs">
+          <p className="mb-2 text-[11px] font-bold text-[#56635B]">Ringkasan pembayaran</p>
+          {priceRows.map(([label, value]) => (
+            <div key={label} className="flex justify-between py-1 text-[#516057]">
+              <span>{label}</span>
+              <span className="font-medium text-[#1F2A24]">{value}</span>
+            </div>
+          ))}
+          {total && (
+            <div className="mt-1 flex justify-between border-t border-[#E8EDE9] pt-2 text-sm font-bold text-[#1F2A24]">
+              <span>Total</span>
+              <span>{total}</span>
+            </div>
+          )}
+        </div>
+      )}
+
+      {trx.notes && (
+        <div className="mt-4">
+          <p className="mb-1 text-[11px] font-bold text-[#56635B]">Catatan untuk penjual</p>
+          <p className="whitespace-pre-wrap text-xs leading-relaxed text-[#1F2A24]">{trx.notes}</p>
+        </div>
+      )}
+    </>
+  );
+}
 
 function getInitials(name = "Pengguna TradeMe") {
   return name
@@ -26,8 +86,11 @@ function getInitials(name = "Pengguna TradeMe") {
     .toUpperCase();
 }
 
+// Status yang masih menunggu (Menunggu COD/Pertemuan/Pembayaran, Dalam kurasi) tampil kuning
+const isWaiting = (status) => /^menunggu/i.test(status || "") || status === "Dalam kurasi";
+
 function StatusBadge({ children }) {
-  return <span className="tp-status">{children}</span>;
+  return <span className={`tp-status${isWaiting(children) ? " tp-status-waiting" : ""}`}>{children}</span>;
 }
 
 export default function HalamanProfil({
@@ -42,9 +105,10 @@ export default function HalamanProfil({
     const fullName = currentUser?.fullName;
     const uploaded = getAdminItems()
       .filter((item) =>
-        username
+        // Barang yang pernah diedit admin sebelum perbaikan bisa kehilangan pemilikId → cocokkan lewat nama
+        username && item.pemilikId
           ? item.pemilikId === username
-          : fullName && item.pemilik === fullName
+          : !!fullName && item.pemilik === fullName
       )
       .map((item) => ({
         id: `uploaded-${item.id}`,
@@ -58,9 +122,11 @@ export default function HalamanProfil({
         recipient: item.penerima,
         price: item.harga,
         owner: item.pemilik,
+        note: item.catatan,
       }));
 
-    return [...uploaded, ...INITIAL_LISTINGS];
+    // Barang hasil beli/tukar tidak ditampilkan di sini; tercatat di Riwayat Transaksi
+    return uploaded;
   }, [currentUser?.fullName, currentUser?.username]);
 
   const [listings, setListings] = useState(getListings);
@@ -70,6 +136,53 @@ export default function HalamanProfil({
   const [photoError, setPhotoError] = useState("");
   const [isProcessingPhoto, setIsProcessingPhoto] = useState(false);
   const [selectedListing, setSelectedListing] = useState(null);
+  const [selectedTransaction, setSelectedTransaction] = useState(null);
+  const unreadChat = useUnreadChatCount(currentUser);
+
+  // Transaksi milik user yang tersimpan dari halaman checkout
+  const getTransactions = useCallback(() => {
+    const username = currentUser?.username;
+    const saved = transactionStore
+      .all()
+      .filter(
+        (trx) =>
+          username &&
+          (trx.buyerId === username || (trx.category === "Tukar" && trx.sellerId === username))
+      )
+      .map((trx) => ({
+        id: trx.id,
+        code: trx.id,
+        name: trx.itemTitle,
+        type: trx.category === "Tukar" ? "Tukar" : "Pembelian",
+        status: trx.status,
+        image: trx.itemImage,
+        sellerName: trx.sellerName,
+        amount: trx.amount,
+        serviceFee: trx.serviceFee,
+        total: trx.total,
+        deliveryMethod: trx.deliveryMethod,
+        paymentMethod: trx.paymentMethod,
+        meetingTime: trx.meetingTime,
+        meetingLocation: trx.meetingLocation,
+        notes: trx.notes,
+        createdAt: trx.createdAt,
+      }));
+    return saved;
+  }, [currentUser?.username]);
+
+  const [transactionRows, setTransactionRows] = useState(getTransactions);
+
+  useEffect(() => {
+    const refresh = () => setTransactionRows(getTransactions());
+    refresh();
+    window.addEventListener(STORE_EVENT, refresh);
+    window.addEventListener("storage", refresh);
+    return () => {
+      window.removeEventListener(STORE_EVENT, refresh);
+      window.removeEventListener("storage", refresh);
+    };
+  }, [getTransactions]);
+
   const [form, setForm] = useState({
     fullName: currentUser?.fullName || "Pengguna TradeMe",
     phone: currentUser?.phone || "",
@@ -77,6 +190,7 @@ export default function HalamanProfil({
     profilePhoto: currentUser?.profilePhoto || "",
   });
   const listingsRef = useRef(null);
+  const transactionsRef = useRef(null);
 
   useEffect(() => {
     const refreshListings = () => setListings(getListings());
@@ -93,6 +207,14 @@ export default function HalamanProfil({
     if (initialSection === "listings") {
       listingsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
     }
+    if (initialSection === "transactions") {
+      // Tunggu scroll-ke-atas dari navigasi selesai, lalu gulir ke Riwayat Transaksi
+      const timer = setTimeout(() => {
+        transactionsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+      }, 350);
+      return () => clearTimeout(timer);
+    }
+    return undefined;
   }, [initialSection]);
 
   const profile = useMemo(
@@ -185,17 +307,16 @@ export default function HalamanProfil({
           </form>
 
           <nav className="tp-actions" aria-label="Navigasi utama">
-            <button className="tp-upload" type="button" onClick={() => onNavigate?.("unggah")}>
-              <span aria-hidden="true">＋</span>
-              <span className="tp-action-label">Unggah Barang</span>
-            </button>
-
             <button className="tp-nav-action" type="button" onClick={() => onNavigate?.("chat")}>
               <span className="tp-chat-icon">
                 <svg viewBox="0 0 24 24" aria-hidden="true">
                   <path d="M21 15a4 4 0 0 1-4 4H8l-5 3V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4Z" />
                 </svg>
-                <span className="tp-notification">2</span>
+                {unreadChat > 0 && (
+                  <span className="tp-notification" aria-label={`${unreadChat} chat belum dibaca`}>
+                    {unreadChat > 99 ? "99+" : unreadChat}
+                  </span>
+                )}
               </span>
               <span className="tp-action-label">Chat</span>
             </button>
@@ -254,8 +375,12 @@ export default function HalamanProfil({
         <section ref={listingsRef} className="tp-section-card">
           <div className="tp-section-heading">
             <div>
-              <p className="tp-kicker">KELOLA LISTING</p>
+              <p className="tp-kicker">BARANG MILIKKU</p>
               <h2>Barang Saya</h2>
+              <p className="tp-section-desc">
+                Barang yang kamu unggah untuk dijual, ditukar, dilelang, atau didonasikan, beserta status
+                kurasinya dari admin.
+              </p>
             </div>
             <button className="tp-upload tp-section-upload" type="button" onClick={() => onNavigate?.("unggah")}>
               <span aria-hidden="true">＋</span> Unggah Barang
@@ -281,14 +406,6 @@ export default function HalamanProfil({
                     <td>
                       <div className="tp-row-actions">
                         <button type="button" onClick={() => setSelectedListing(item)}>Lihat</button>
-                        <button type="button" onClick={() => onNavigate?.("unggah")}>Ubah</button>
-                        <button
-                          className="tp-delete"
-                          type="button"
-                          onClick={() => setListings((items) => items.filter((listing) => listing.id !== item.id))}
-                        >
-                          Hapus
-                        </button>
                       </div>
                     </td>
                   </tr>
@@ -303,11 +420,14 @@ export default function HalamanProfil({
           </div>
         </section>
 
-        <section className="tp-section-card">
+        <section ref={transactionsRef} className="tp-section-card">
           <div className="tp-section-heading">
             <div>
               <p className="tp-kicker">AKTIVITAS TERBARU</p>
               <h2>Riwayat Transaksi</h2>
+              <p className="tp-section-desc">
+                Barang yang kamu beli atau tukar, beserta status pembayaran dan serah terima barangnya.
+              </p>
             </div>
           </div>
 
@@ -322,14 +442,23 @@ export default function HalamanProfil({
                 </tr>
               </thead>
               <tbody>
-                {TRANSACTIONS.map((item) => (
+                {transactionRows.map((item) => (
                   <tr key={item.id}>
                     <td className="tp-item-name">{item.name}</td>
                     <td>{item.type}</td>
                     <td><StatusBadge>{item.status}</StatusBadge></td>
-                    <td><button className="tp-view-button" type="button">Lihat</button></td>
+                    <td>
+                      <button className="tp-view-button" type="button" onClick={() => setSelectedTransaction(item)}>
+                        Lihat
+                      </button>
+                    </td>
                   </tr>
                 ))}
+                {transactionRows.length === 0 && (
+                  <tr>
+                    <td className="tp-empty" colSpan="4">Belum ada transaksi.</td>
+                  </tr>
+                )}
               </tbody>
             </table>
           </div>
@@ -345,6 +474,21 @@ export default function HalamanProfil({
         onClose={() => setSelectedListing(null)}
         eyebrow="DETAIL UNGGAHAN"
       />
+
+      <BarangDetailModal
+        item={
+          selectedTransaction && {
+            name: selectedTransaction.name,
+            type: selectedTransaction.type,
+            status: selectedTransaction.status,
+            image: selectedTransaction.image,
+          }
+        }
+        onClose={() => setSelectedTransaction(null)}
+        eyebrow="DETAIL TRANSAKSI"
+      >
+        {selectedTransaction && <TransactionDetail trx={selectedTransaction} />}
+      </BarangDetailModal>
 
       {isEditing && (
         <div className="tp-modal-backdrop" role="presentation" onMouseDown={() => setIsEditing(false)}>

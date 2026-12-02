@@ -1,6 +1,7 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { auctionBids, auctionResults, STORE_EVENT } from './utils/adminStore';
 import { getSellerOf } from './utils/chat';
+import { SERVER_REJECTED_EVENT } from './utils/serverSync';
 
 // Kelipatan default bila barang belum punya pengaturan kelipatan dari admin
 const DEFAULT_INCREMENT = 15000;
@@ -34,6 +35,8 @@ const HalamanDetailLelang = ({ product, onBack, onNavigate, currentUser, onLogou
     seller: product?.seller || getSellerOf(product).name,
     images: (product?.images?.length ? product.images : [product?.image]).filter(Boolean),
   };
+  // Pemilik tidak boleh menawar / mengambil harga di lelangnya sendiri
+  const isOwnItem = !!currentUser && currentUser.username === getSellerOf(product).id;
 
   // ── Baca data tawaran dari penyimpanan & render ulang saat berubah ──
   const [, setTick] = useState(0);
@@ -97,6 +100,19 @@ const HalamanDetailLelang = ({ product, onBack, onNavigate, currentUser, onLogou
   const [showBuyNowModal, setShowBuyNowModal] = useState(false);
   const [showBidSuccessModal, setShowBidSuccessModal] = useState(false);
 
+  // Tawaran bisa ditolak server (mis. ada penawar lain yang lebih dulu menaikkan harga)
+  const lastBidIdRef = useRef(null);
+  useEffect(() => {
+    const onRejected = (e) => {
+      if (e.detail?.endpoint !== '/api/auction-bids' || e.detail.id !== lastBidIdRef.current) return;
+      setShowBidSuccessModal(false);
+      setBidError(`Tawaran tidak tercatat: ${e.detail.message || 'ditolak server'}. Silakan tawar ulang.`);
+      refresh();
+    };
+    window.addEventListener(SERVER_REJECTED_EVENT, onRejected);
+    return () => window.removeEventListener(SERVER_REJECTED_EVENT, onRejected);
+  }, [refresh]);
+
   // Handle pengajuan penawaran baru
   const handleAjukanPenawaran = (e) => {
     e.preventDefault();
@@ -110,6 +126,10 @@ const HalamanDetailLelang = ({ product, onBack, onNavigate, currentUser, onLogou
       setBidError('Silakan masuk terlebih dahulu untuk mengajukan penawaran.');
       return;
     }
+    if (isOwnItem) {
+      setBidError('Anda tidak bisa menawar barang lelang milik sendiri.');
+      return;
+    }
     const inputVal = Number(String(bidInput).replace(/\D/g, ''));
     if (!inputVal || inputVal < minRequired) {
       setBidError(`Penawaran minimal adalah ${formatRupiah(minRequired)}.`);
@@ -117,7 +137,7 @@ const HalamanDetailLelang = ({ product, onBack, onNavigate, currentUser, onLogou
     }
 
     // Catat penawaran agar muncul di Panel Admin → Tentukan Pemenang
-    auctionBids.add({
+    const placed = auctionBids.add({
       itemId: item.id,
       itemTitle: item.title,
       itemImage: item.images[0] || '',
@@ -127,6 +147,7 @@ const HalamanDetailLelang = ({ product, onBack, onNavigate, currentUser, onLogou
       amount: inputVal,
     });
 
+    lastBidIdRef.current = placed.id;
     setLastBidAmount(inputVal);
     setBidInput('');
     setShowBidSuccessModal(true);
@@ -410,9 +431,10 @@ const HalamanDetailLelang = ({ product, onBack, onNavigate, currentUser, onLogou
 
                   <button
                     type="submit"
-                    className="w-full py-3.5 bg-[#F1B33B] hover:bg-[#E5A42A] active:scale-[0.99] text-[#1F2A24] font-bold text-sm sm:text-base rounded-xl transition-all shadow-xs"
+                    disabled={isOwnItem}
+                    className="w-full py-3.5 bg-[#F1B33B] hover:bg-[#E5A42A] active:scale-[0.99] text-[#1F2A24] font-bold text-sm sm:text-base rounded-xl transition-all shadow-xs disabled:bg-gray-300 disabled:text-gray-600 disabled:cursor-not-allowed"
                   >
-                    {currentUser ? "Ajukan Penawaran" : "Masuk untuk Menawar"}
+                    {isOwnItem ? "Ini Lelang Anda" : currentUser ? "Ajukan Penawaran" : "Masuk untuk Menawar"}
                   </button>
                 </form>
               </div>
@@ -459,7 +481,7 @@ const HalamanDetailLelang = ({ product, onBack, onNavigate, currentUser, onLogou
 
             {/* AMBIL HARGA SAAT INI & CHAT PENJUAL */}
             <div className="pt-2 space-y-3">
-              {!ended && (
+              {!ended && !isOwnItem && (
                 <button
                   type="button"
                   onClick={() => setShowBuyNowModal(true)}

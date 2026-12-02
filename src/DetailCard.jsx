@@ -9,6 +9,7 @@ import {
   getMyOffer,
   getOffersForItem,
 } from "./utils/negotiation";
+import { getSellerOf, isSellerUser } from "./utils/chat";
 
 // ─────────────────────────────────────────────
 // Helper: format angka ke Rupiah
@@ -240,6 +241,7 @@ function SellerOffersPanel({ itemId, itemTitle, originalPrice, currentUser, onOf
     counter_buyer: { label: "Buyer ajukan ulang", color: "bg-blue-100 text-blue-700" },
     counter_seller: { label: "Menunggu buyer", color: "bg-purple-100 text-purple-700" },
     accepted: { label: "Deal ✓", color: "bg-emerald-100 text-emerald-700" },
+    checked_out: { label: "Sudah checkout", color: "bg-emerald-100 text-emerald-700" },
   };
 
   return (
@@ -254,7 +256,7 @@ function SellerOffersPanel({ itemId, itemTitle, originalPrice, currentUser, onOf
       <div className="space-y-3">
         {offers.map((offer) => {
           const st = statusLabel[offer.status] || { label: offer.status, color: "bg-gray-100 text-gray-600" };
-          const isAccepted = offer.status === "accepted";
+          const isAccepted = ["accepted", "checked_out"].includes(offer.status);
           const isCounterSeller = offer.status === "counter_seller";
 
           return (
@@ -407,11 +409,16 @@ export default function DetailCard({ product, onBack, onNavigate, currentUser, o
   const [activeImage, setActiveImage] = useState(galleryImages[0]);
 
   const isNegotiable = rawItem.category === "Jual" && rawItem.status === "Membuka Penawaran";
-  const isSeller = currentUser && (currentUser.role === "admin" || currentUser.username === "budi");
+  // Penjual = admin atau pemilik barang (logika sama dengan HalamanChat)
+  const isSeller = isSellerUser(currentUser, rawItem);
+  const seller = getSellerOf(rawItem);
+  const sellerInitials = seller.name.split(" ").map((w) => w[0]).join("").slice(0, 2).toUpperCase();
+  // Pemilik tidak bisa membeli/menawar/menukar/ikut lelang barangnya sendiri
+  const isOwnItem = isSeller;
 
   // ── Poll offer status (buyer side) ──────────
   const pollOfferStatus = useCallback(() => {
-    if (!currentUser || !isNegotiable) return;
+    if (!currentUser || !isNegotiable || isSeller) return;
     const offer = getMyOffer(rawItem.id, currentUser.username);
     setMyOffer(offer);
 
@@ -429,7 +436,7 @@ export default function DetailCard({ product, onBack, onNavigate, currentUser, o
     if (offer.status === "rejected") {
       setMyOffer(null);
     }
-  }, [currentUser, isNegotiable, rawItem.id, isDealDone, showSellerCounterModal]);
+  }, [currentUser, isNegotiable, isSeller, rawItem.id, isDealDone, showSellerCounterModal]);
 
   useEffect(() => {
     pollOfferStatus();
@@ -439,14 +446,19 @@ export default function DetailCard({ product, onBack, onNavigate, currentUser, o
 
   // ── Handler: submit offer baru / counter dari buyer ──
   const handleSubmitOffer = (price) => {
-    if (!currentUser) return;
+    if (!currentUser || isSeller) return;
     const offer = createOffer({
       itemId: rawItem.id,
       buyerId: currentUser.username,
       buyerName: currentUser.fullName || currentUser.username,
       price,
       itemTitle: rawItem.title,
+      sellerId: seller.id,
     });
+    if (!offer) {
+      setShowOfferModal(false);
+      return;
+    }
     setMyOffer(offer);
     setShowOfferModal(false);
 
@@ -459,12 +471,12 @@ export default function DetailCard({ product, onBack, onNavigate, currentUser, o
   // ── Handler: buyer setuju harga counter dari seller ──
   const handleAcceptSellerCounter = () => {
     if (!myOffer) return;
-    // Treat as accepted on buyer side — seller sudah kirim counter, buyer terima
-    setDealPrice(myOffer.price);
+    // Buyer menerima harga counter dari seller
+    const accepted = acceptOffer(myOffer.id, "buyer");
     setShowSellerCounterModal(false);
+    if (!accepted) return; // status sudah berubah di tab lain
+    setDealPrice(accepted.price);
     setShowDealModal(true);
-    // Update offer status jadi accepted
-    acceptOffer(myOffer.id, "buyer");
   };
 
   // ── Handler: buyer ajukan harga lain setelah counter seller ──
@@ -491,17 +503,17 @@ export default function DetailCard({ product, onBack, onNavigate, currentUser, o
     setShowDealModal(false);
     // Scroll ke tombol bayar atau langsung navigate
     setTimeout(() => {
-      onNavigate && onNavigate("checkout", { product: { ...rawItem, price: dealPrice, priceText: fmtRp(dealPrice) } });
+      onNavigate && onNavigate("checkout", { product: { ...rawItem, price: dealPrice, dealPrice, priceText: fmtRp(dealPrice), offerId: myOffer?.id } });
     }, 300);
   };
 
   // ── Action button label ──────────────────────
   const getActionLabel = () => {
+    if (isOwnItem) return isNegotiable ? "Lihat Penawaran di Chat" : "Ini Barang Anda";
     if (isDealDone) return "Bayar Sekarang";
     switch (rawItem.category) {
       case "Tukar": return "Ajukan Tukar";
       case "Lelang": return "Ikuti Lelang";
-      case "Donasi": return "Minta Donasi";
       case "Jual":
       default:
         return isNegotiable ? "Buka Penawaran" : "Beli Sekarang";
@@ -509,8 +521,13 @@ export default function DetailCard({ product, onBack, onNavigate, currentUser, o
   };
 
   const handleMainAction = () => {
+    // Penjual tidak boleh menawar / membeli barangnya sendiri
+    if (isOwnItem) {
+      if (isNegotiable && onNavigate) onNavigate("chat", { product: rawItem });
+      return;
+    }
     if (isDealDone) {
-      onNavigate && onNavigate("checkout", { product: { ...rawItem, price: currentPrice, priceText: displayPriceText } });
+      onNavigate && onNavigate("checkout", { product: { ...rawItem, price: currentPrice, dealPrice: dealPrice || undefined, priceText: displayPriceText, offerId: myOffer?.id ?? rawItem.offerId } });
       return;
     }
     if (rawItem.category === "Jual" && isNegotiable) {
@@ -527,7 +544,6 @@ export default function DetailCard({ product, onBack, onNavigate, currentUser, o
     if (!onNavigate) return;
     if (rawItem.category === "Tukar") onNavigate("ajukan_tukar", { product: rawItem });
     else if (rawItem.category === "Lelang") onNavigate("lelang_detail", { product: rawItem });
-    else if (rawItem.category === "Donasi") onNavigate("donasi", { product: rawItem });
     else onNavigate("checkout", { product: rawItem });
   };
 
@@ -696,11 +712,11 @@ export default function DetailCard({ product, onBack, onNavigate, currentUser, o
             <div className="w-full rounded-2xl border border-[#E2E8F0] p-4 flex items-center justify-between bg-white shadow-xs mb-5">
               <div className="flex items-center gap-3.5">
                 <div className="w-12 h-12 rounded-full bg-[#EAF5EF] text-[#2F7D5B] font-bold text-base flex items-center justify-center shrink-0 shadow-inner">
-                  BS
+                  {sellerInitials}
                 </div>
                 <div>
                   <div className="flex items-center gap-1.5 font-bold text-sm text-[#1F2A24]">
-                    <span>Budi Santoso</span>
+                    <span>{seller.name}</span>
                     <svg className="w-4 h-4 text-[#2F7D5B]" fill="none" stroke="currentColor" viewBox="0 0 24 24" title="Terverifikasi">
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
                     </svg>
@@ -719,7 +735,8 @@ export default function DetailCard({ product, onBack, onNavigate, currentUser, o
               <button
                 type="button"
                 onClick={handleMainAction}
-                className={`flex-1 py-3.5 px-6 rounded-xl font-bold text-base shadow-md transition-all text-center cursor-pointer text-white ${
+                disabled={isOwnItem && !isNegotiable}
+                className={`flex-1 py-3.5 px-6 rounded-xl font-bold text-base shadow-md transition-all text-center cursor-pointer text-white disabled:cursor-not-allowed disabled:bg-gray-400 disabled:shadow-none ${
                   isDealDone
                     ? "bg-emerald-500 hover:bg-emerald-600 shadow-emerald-500/20"
                     : "bg-[#2F7D5B] hover:bg-[#25664a] shadow-[#2F7D5B]/20"
@@ -873,9 +890,9 @@ export default function DetailCard({ product, onBack, onNavigate, currentUser, o
             </button>
 
             <div className="flex items-center gap-3 mb-4 pb-3 border-b border-gray-100">
-              <div className="w-10 h-10 rounded-full bg-[#EAF5EF] text-[#2F7D5B] font-bold text-sm flex items-center justify-center">BS</div>
+              <div className="w-10 h-10 rounded-full bg-[#EAF5EF] text-[#2F7D5B] font-bold text-sm flex items-center justify-center">{sellerInitials}</div>
               <div>
-                <h3 className="font-bold text-[#1F2A24] text-sm">Budi Santoso</h3>
+                <h3 className="font-bold text-[#1F2A24] text-sm">{seller.name}</h3>
                 <p className="text-[11px] text-[#718096]">Biasanya membalas dalam beberapa menit</p>
               </div>
             </div>

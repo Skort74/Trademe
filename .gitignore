@@ -47,8 +47,12 @@ instance/
 Thumbs.db
 
 # Uploads (user generated content)
-backend/uploads/
-uploads/
+backend/uploads/*
+!backend/uploads/*/
+backend/uploads/*/*
+# Foto data awal (seed) ikut di-push agar data uji tampil di laptop tim
+!backend/uploads/*/seed-*
+/uploads/
 
 # Database
 *.db
@@ -95,3 +99,9 @@ venv/
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
+# Graphify output
+graphify-out/
+
+# Catatan & cadangan lokal (jangan di-push)
+RIWAYAT_PEKERJAAN.md
+.backup-sebelum-barang-unggahan/

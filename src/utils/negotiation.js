@@ -1,5 +1,8 @@
 // src/utils/negotiation.js
-// Storage helper untuk fitur negosiasi / tawar-menawar TradeMe
+// Nego / tawar-menawar TradeMe. Data dibaca & ditulis lokal (sinkron, dipakai chat & detail
+// barang), lalu dikirim ke backend (/api/offers) di belakang layar lewat serverSync.
+
+import { createServerSync } from "./serverSync";
 
 const STORAGE_KEY = "treadme_offers";
 
@@ -13,11 +16,47 @@ export function getOffers() {
   }
 }
 
+/**
+ * Status yang boleh diubah oleh tiap aksi. Dipakai untuk mencegah tabrakan
+ * antar tab, mis. penjual klik "Terima" padahal pembeli baru saja membatalkan.
+ */
+const ALLOWED_FROM = {
+  sellerRespond: ["pending", "counter_buyer"], // terima / tolak / counter oleh penjual
+  buyerRespond: ["counter_seller"], // terima / counter balik oleh pembeli
+  cancel: ["pending", "counter_buyer", "counter_seller", "accepted"],
+};
+
+/** Ambil penawaran terbaru dari storage bila statusnya masih boleh diubah */
+function findEditable(offers, offerId, allowed) {
+  const idx = offers.findIndex((o) => o.id === offerId);
+  if (idx === -1) return -1;
+  return allowed.includes(offers[idx].status) ? idx : -1;
+}
+
 /** Simpan array penawaran ke localStorage */
 function saveOffers(offers) {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(offers));
   } catch (e) {}
+}
+
+const server = createServerSync({
+  endpoint: "/api/offers",
+  read: getOffers,
+  write: saveOffers,
+  order: "oldest", // createOffer menambah di akhir; getMyOffer mengambil yang pertama cocok
+  isMine: (o, user) => user.role === "admin" || o.buyerId === user.username || o.sellerId === user.username,
+});
+
+/** Ambil nego terbaru dari server (dipanggil berkala oleh App) */
+export const syncOffers = server.sync;
+
+/** Simpan perubahan satu penawaran secara lokal lalu kirim ke server */
+function commit(offers, idx) {
+  offers[idx] = server.markPending(offers[idx]);
+  saveOffers(offers);
+  server.push(offers[idx]);
+  return offers[idx];
 }
 
 /**
@@ -28,13 +67,16 @@ function saveOffers(offers) {
  * @param {string} param0.buyerName - nama lengkap buyer
  * @param {number} param0.price     - harga yang ditawarkan
  * @param {string} param0.itemTitle - judul barang
- * @returns penawaran baru
+ * @param {string} [param0.sellerId] - username penjual (untuk mencegah menawar barang sendiri)
+ * @returns penawaran baru, atau null bila pembeli = penjual
  */
-export function createOffer({ itemId, buyerId, buyerName, price, itemTitle }) {
+export function createOffer({ itemId, buyerId, buyerName, price, itemTitle, sellerId }) {
+  if (!buyerId || (sellerId && buyerId === sellerId)) return null;
   const offers = getOffers();
   // Hapus penawaran lama dari buyer yang sama untuk item yang sama
+  // (kecuali yang sudah checkout, agar riwayatnya tetap ada)
   const filtered = offers.filter(
-    (o) => !(o.itemId === itemId && o.buyerId === buyerId)
+    (o) => !(o.itemId === itemId && o.buyerId === buyerId && o.status !== "checked_out")
   );
 
   const newOffer = {
@@ -43,9 +85,10 @@ export function createOffer({ itemId, buyerId, buyerName, price, itemTitle }) {
     buyerId,
     buyerName,
     itemTitle,
+    sellerId: sellerId || null,
     price,          // harga saat ini (bisa diubah saat counter)
     originalPrice: price,
-    status: "pending", // pending | accepted | rejected | counter_buyer | counter_seller
+    status: "pending", // pending | accepted | rejected | counter_buyer | counter_seller | cancelled | checked_out
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
     history: [
@@ -59,8 +102,7 @@ export function createOffer({ itemId, buyerId, buyerName, price, itemTitle }) {
   };
 
   filtered.push(newOffer);
-  saveOffers(filtered);
-  return newOffer;
+  return commit(filtered, filtered.length - 1);
 }
 
 /**
@@ -69,7 +111,8 @@ export function createOffer({ itemId, buyerId, buyerName, price, itemTitle }) {
  */
 export function acceptOffer(offerId, actor = "seller") {
   const offers = getOffers();
-  const idx = offers.findIndex((o) => o.id === offerId);
+  const allowed = actor === "buyer" ? ALLOWED_FROM.buyerRespond : ALLOWED_FROM.sellerRespond;
+  const idx = findEditable(offers, offerId, allowed);
   if (idx === -1) return null;
   offers[idx] = {
     ...offers[idx],
@@ -85,8 +128,7 @@ export function acceptOffer(offerId, actor = "seller") {
       },
     ],
   };
-  saveOffers(offers);
-  return offers[idx];
+  return commit(offers, idx);
 }
 
 /**
@@ -94,7 +136,7 @@ export function acceptOffer(offerId, actor = "seller") {
  */
 export function rejectOffer(offerId) {
   const offers = getOffers();
-  const idx = offers.findIndex((o) => o.id === offerId);
+  const idx = findEditable(offers, offerId, ALLOWED_FROM.sellerRespond);
   if (idx === -1) return null;
   offers[idx] = {
     ...offers[idx],
@@ -110,8 +152,7 @@ export function rejectOffer(offerId) {
       },
     ],
   };
-  saveOffers(offers);
-  return offers[idx];
+  return commit(offers, idx);
 }
 
 /**
@@ -119,7 +160,7 @@ export function rejectOffer(offerId) {
  */
 export function counterOffer(offerId, newPrice) {
   const offers = getOffers();
-  const idx = offers.findIndex((o) => o.id === offerId);
+  const idx = findEditable(offers, offerId, ALLOWED_FROM.sellerRespond);
   if (idx === -1) return null;
   offers[idx] = {
     ...offers[idx],
@@ -136,8 +177,7 @@ export function counterOffer(offerId, newPrice) {
       },
     ],
   };
-  saveOffers(offers);
-  return offers[idx];
+  return commit(offers, idx);
 }
 
 /**
@@ -145,7 +185,7 @@ export function counterOffer(offerId, newPrice) {
  */
 export function buyerCounterOffer(offerId, newPrice, buyerName) {
   const offers = getOffers();
-  const idx = offers.findIndex((o) => o.id === offerId);
+  const idx = findEditable(offers, offerId, ALLOWED_FROM.buyerRespond);
   if (idx === -1) return null;
   offers[idx] = {
     ...offers[idx],
@@ -162,8 +202,7 @@ export function buyerCounterOffer(offerId, newPrice, buyerName) {
       },
     ],
   };
-  saveOffers(offers);
-  return offers[idx];
+  return commit(offers, idx);
 }
 
 /**
@@ -171,15 +210,37 @@ export function buyerCounterOffer(offerId, newPrice, buyerName) {
  */
 export function cancelDeal(offerId) {
   const offers = getOffers();
-  const idx = offers.findIndex((o) => o.id === offerId);
+  const idx = findEditable(offers, offerId, ALLOWED_FROM.cancel);
   if (idx === -1) return null;
   offers[idx] = {
     ...offers[idx],
     status: "cancelled",
     updatedAt: new Date().toISOString(),
   };
-  saveOffers(offers);
-  return offers[idx];
+  return commit(offers, idx);
+}
+
+/**
+ * Tandai penawaran yang sudah deal sebagai sudah checkout (dibuat transaksinya).
+ * Hanya berhasil sekali, sehingga checkout ganda untuk deal yang sama ditolak.
+ */
+export function markOfferCheckedOut(offerId, transactionId) {
+  const offers = getOffers();
+  const idx = findEditable(offers, offerId, ["accepted"]);
+  if (idx === -1) return null;
+  offers[idx] = {
+    ...offers[idx],
+    status: "checked_out",
+    transactionId,
+    updatedAt: new Date().toISOString(),
+  };
+  return commit(offers, idx);
+}
+
+/** Apakah penawaran masih bisa di-checkout (status accepted) */
+export function isOfferCheckoutable(offerId) {
+  const offer = getOffers().find((o) => o.id === offerId);
+  return !!offer && offer.status === "accepted";
 }
 
 /**

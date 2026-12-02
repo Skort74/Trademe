@@ -1,9 +1,38 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { getCurrentSession } from "./utils/auth";
 import { getSellerOf } from "./utils/chat";
 import { transactions } from "./utils/adminStore";
+import { isOfferCheckoutable, markOfferCheckedOut } from "./utils/negotiation";
 
-export default function HalamanCheckout({ product, onBack, onNavigate, onLogout }) {
+const KOORDINAT_DEFAULT_SURABAYA = { latitude: -7.2575, longitude: 112.7521 };
+
+const METODE_PEMBAYARAN_DELIVERY = [
+  { value: "Transfer Bank BCA", label: "Transfer Bank BCA" },
+  { value: "Transfer Bank Mandiri", label: "Transfer Bank Mandiri" },
+  { value: "Transfer Bank BRI", label: "Transfer Bank BRI" },
+  { value: "QRIS", label: "QRIS (Gopay / OVO / ShopeePay)" },
+];
+
+const formatAlamatRekomendasi = (properties = {}) => {
+  const bagianAlamat = [properties.street, properties.district, properties.city, properties.state].filter(Boolean);
+  return [...new Set(bagianAlamat)].join(", ");
+};
+
+const labelRekomendasi = (rekomendasi) => {
+  const nama = rekomendasi.properties.name || rekomendasi.properties.street || "Lokasi pilihan";
+  const alamat = formatAlamatRekomendasi(rekomendasi.properties);
+  return alamat ? `${nama}, ${alamat}` : nama;
+};
+
+// Format "YYYY-MM-DDTHH:mm" waktu lokal, untuk atribut min pada input datetime-local
+const waktuLokalSekarang = () => {
+  const now = new Date();
+  now.setSeconds(0, 0);
+  const offset = now.getTimezoneOffset() * 60000;
+  return new Date(now.getTime() - offset).toISOString().slice(0, 16);
+};
+
+export default function HalamanCheckout({ product, onBack, onNavigate, onLogout, currentUser }) {
   const item = product || {
     title: "Sepeda Kota Vintage",
     category: "Jual",
@@ -15,8 +44,153 @@ export default function HalamanCheckout({ product, onBack, onNavigate, onLogout 
   const [deliveryMethod, setDeliveryMethod] = useState("COD"); // "COD" | "Delivery"
   const [meetingTime, setMeetingTime] = useState("");
   const [notes, setNotes] = useState("");
-  const [paymentMethod, setPaymentMethod] = useState("Transfer Bank BCA");
+  const [paymentMethod, setPaymentMethod] = useState("COD");
   const [isProcessing, setIsProcessing] = useState(false);
+  const [formError, setFormError] = useState("");
+
+  // State lokasi titik temu / alamat pengiriman
+  const [inputLokasi, setInputLokasi] = useState("");
+  const [lokasiTerpilih, setLokasiTerpilih] = useState("");
+  const [koordinatLokasi, setKoordinatLokasi] = useState(null);
+  const [pesanLokasi, setPesanLokasi] = useState("");
+  const [sedangMencariLokasi, setSedangMencariLokasi] = useState(false);
+  const [pencarianAktif, setPencarianAktif] = useState(false);
+  const [rekomendasiLokasi, setRekomendasiLokasi] = useState([]);
+  const [sedangMencariRekomendasi, setSedangMencariRekomendasi] = useState(false);
+  const [errorRekomendasi, setErrorRekomendasi] = useState("");
+
+  const isCOD = deliveryMethod === "COD";
+
+  const handleChangeDeliveryMethod = (method) => {
+    setDeliveryMethod(method);
+    // COD → pembayaran dikunci ke COD; Delivery → kembali ke pilihan transfer/QRIS
+    setPaymentMethod(method === "COD" ? "COD" : METODE_PEMBAYARAN_DELIVERY[0].value);
+    setFormError("");
+  };
+
+  // -- Pencarian rekomendasi lokasi (Photon / OpenStreetMap) --
+  useEffect(() => {
+    const kataKunci = inputLokasi.trim();
+    if (!pencarianAktif || kataKunci.length < 3) {
+      setRekomendasiLokasi([]);
+      setSedangMencariRekomendasi(false);
+      setErrorRekomendasi("");
+      return undefined;
+    }
+
+    const controller = new AbortController();
+    const titikFokus = koordinatLokasi || KOORDINAT_DEFAULT_SURABAYA;
+    setSedangMencariRekomendasi(true);
+    setErrorRekomendasi("");
+
+    const timer = setTimeout(async () => {
+      try {
+        const params = new URLSearchParams({
+          q: kataKunci,
+          lat: String(titikFokus.latitude),
+          lon: String(titikFokus.longitude),
+          limit: "6",
+          countrycode: "ID",
+        });
+        const response = await fetch(`https://photon.komoot.io/api/?${params.toString()}`, {
+          signal: controller.signal,
+        });
+        if (!response.ok) throw new Error("Pencarian lokasi gagal");
+        const data = await response.json();
+        setRekomendasiLokasi(Array.isArray(data.features) ? data.features : []);
+      } catch (error) {
+        if (error.name !== "AbortError") {
+          setRekomendasiLokasi([]);
+          setErrorRekomendasi("Rekomendasi tempat belum dapat dimuat. Silakan coba lagi.");
+        }
+      } finally {
+        if (!controller.signal.aborted) setSedangMencariRekomendasi(false);
+      }
+    }, 450);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [inputLokasi, pencarianAktif, koordinatLokasi]);
+
+  const handleInputLokasiChange = (e) => {
+    setInputLokasi(e.target.value);
+    setKoordinatLokasi(null);
+    setLokasiTerpilih("");
+    setPesanLokasi("");
+    setPencarianAktif(true);
+  };
+
+  const handlePilihRekomendasi = (rekomendasi) => {
+    const [longitude, latitude] = rekomendasi.geometry.coordinates;
+    const label = labelRekomendasi(rekomendasi);
+    setInputLokasi(label);
+    setKoordinatLokasi({ latitude, longitude });
+    setLokasiTerpilih(label);
+    setPesanLokasi("Lokasi dipilih. Peta sudah diarahkan ke titik tersebut.");
+    setPencarianAktif(false);
+    setRekomendasiLokasi([]);
+    setErrorRekomendasi("");
+    setFormError("");
+  };
+
+  // Enter: pilih rekomendasi teratas bila ada, kalau tidak pakai teks yang diketik
+  const handleKonfirmasiLokasi = () => {
+    const kataKunci = inputLokasi.trim();
+    if (!kataKunci) {
+      setPesanLokasi("Ketik nama lokasi terlebih dahulu.");
+      return;
+    }
+    if (rekomendasiLokasi.length > 0) {
+      handlePilihRekomendasi(rekomendasiLokasi[0]);
+      return;
+    }
+    setKoordinatLokasi(null);
+    setLokasiTerpilih(kataKunci);
+    setPesanLokasi("Lokasi dipilih.");
+    setPencarianAktif(false);
+    setRekomendasiLokasi([]);
+    setFormError("");
+  };
+
+  const handleGunakanLokasiSaatIni = () => {
+    if (!navigator.geolocation) {
+      setPesanLokasi("Browser ini tidak mendukung pendeteksian lokasi. Silakan cari lokasi secara manual.");
+      return;
+    }
+    setSedangMencariLokasi(true);
+    setPesanLokasi("Mengambil lokasi perangkat...");
+    setPencarianAktif(false);
+    setRekomendasiLokasi([]);
+
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => {
+        const koordinatTeks = `${coords.latitude.toFixed(6)}, ${coords.longitude.toFixed(6)}`;
+        setKoordinatLokasi({ latitude: coords.latitude, longitude: coords.longitude });
+        setInputLokasi("Lokasi saya saat ini");
+        setLokasiTerpilih(`Lokasi saat ini (${koordinatTeks})`);
+        setPesanLokasi("Lokasi ditemukan. Peta sudah diarahkan ke posisi kamu.");
+        setSedangMencariLokasi(false);
+        setFormError("");
+      },
+      (error) => {
+        const pesanError = {
+          1: "Izin lokasi ditolak. Aktifkan izin lokasi di browser, lalu coba lagi.",
+          2: "Lokasi tidak dapat ditemukan. Pastikan GPS atau layanan lokasi perangkat aktif.",
+          3: "Pencarian lokasi terlalu lama. Silakan coba lagi.",
+        };
+        setPesanLokasi(pesanError[error.code] || "Terjadi kesalahan saat mengambil lokasi. Silakan coba lagi.");
+        setSedangMencariLokasi(false);
+      },
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
+    );
+  };
+
+  const queryPeta = koordinatLokasi
+    ? `${koordinatLokasi.latitude},${koordinatLokasi.longitude}`
+    : lokasiTerpilih || `${item.location || "Wonokromo"}, Surabaya`;
+  const mapUrl = `https://maps.google.com/maps?q=${encodeURIComponent(queryPeta)}&t=&z=16&ie=UTF8&iwloc=&output=embed`;
 
   // Compute pricing (pakai harga barang / harga deal, bukan angka tetap)
   const rawPrice =
@@ -25,14 +199,47 @@ export default function HalamanCheckout({ product, onBack, onNavigate, onLogout 
     0;
   const serviceFee = 5000;
   const totalPrice = rawPrice + serviceFee;
+  const isDealPrice = Boolean(item.dealPrice);
+  const formatRp = (value) => `Rp${Number(value || 0).toLocaleString("id-ID")}`;
 
   const handlePayNow = (e) => {
     e.preventDefault();
+
+    if (!meetingTime) {
+      setFormError("Pilih tanggal & waktu pertemuan terlebih dahulu.");
+      return;
+    }
+    // Bandingkan per menit (input datetime-local tidak punya detik),
+    // supaya menit yang sedang berjalan tetap dianggap valid.
+    const awalMenitIni = new Date();
+    awalMenitIni.setSeconds(0, 0);
+    if (new Date(meetingTime) < awalMenitIni) {
+      setFormError("Tanggal & waktu pertemuan tidak boleh di masa lalu.");
+      return;
+    }
+    if (!lokasiTerpilih) {
+      setFormError(isCOD ? "Tentukan titik temu terlebih dahulu." : "Tentukan alamat pengiriman terlebih dahulu.");
+      return;
+    }
+
+    // Deal hasil negosiasi hanya boleh di-checkout sekali
+    if (item.offerId && !isOfferCheckoutable(item.offerId)) {
+      setFormError("Kesepakatan ini sudah di-checkout sebelumnya. Cek Riwayat Transaksi di Profil.");
+      return;
+    }
+
+    // Pakai user milik tab ini, bukan sesi lain yang mungkin login di tab sebelah
+    const buyer = currentUser || getCurrentSession();
+    if (buyer?.username && buyer.username === getSellerOf(item).id) {
+      setFormError("Anda tidak bisa membeli barang milik sendiri.");
+      return;
+    }
+
+    setFormError("");
     setIsProcessing(true);
 
     // Catat transaksi agar muncul di Panel Admin → Transaksi
-    const buyer = getCurrentSession();
-    transactions.add({
+    const record = transactions.add({
       itemId: item.id ?? null,
       itemTitle: item.title,
       itemImage: item.image || item.images?.[0] || "",
@@ -46,15 +253,28 @@ export default function HalamanCheckout({ product, onBack, onNavigate, onLogout 
       paymentMethod,
       deliveryMethod,
       meetingTime: meetingTime || null,
+      meetingLocation: lokasiTerpilih,
+      meetingCoordinates: koordinatLokasi,
       notes: notes.trim(),
-      status: "Dibayar",
+      // COD belum dibayar sampai barang diserahkan di titik temu
+      status: deliveryMethod === "COD" ? "Menunggu COD" : "Dibayar",
       source: item.isInstantAuctionBuy ? "Beli langsung lelang" : item.dealPrice ? "Harga hasil negosiasi" : "Checkout",
+      offerId: item.offerId ?? null,
     });
+
+    if (item.offerId) markOfferCheckedOut(item.offerId, record.id);
 
     setTimeout(() => {
       setIsProcessing(false);
       if (onNavigate) {
-        onNavigate("payment_success", { product: item });
+        onNavigate("payment_success", {
+          product: {
+            ...item,
+            deliveryMethod,
+            totalPaid: totalPrice,
+            transactionId: record.id,
+          },
+        });
       }
     }, 800);
   };
@@ -121,15 +341,18 @@ export default function HalamanCheckout({ product, onBack, onNavigate, onLogout 
                 {item.title}
               </h2>
               <p className="text-xs text-[#718096] mt-0.5">
-                Dijual oleh Budi Santoso
+                Dijual oleh {item.seller || getSellerOf(item).name}
               </p>
             </div>
           </div>
 
           <div className="text-right shrink-0">
-            <span className="text-base sm:text-lg font-bold text-[#1F2A24]">
-              {item.priceText || "Rp750.000"}
+            <span className="text-base sm:text-lg font-bold text-[#1F2A24] block">
+              {formatRp(rawPrice)}
             </span>
+            {isDealPrice && (
+              <span className="text-[10px] font-semibold text-[#2F7D5B] block">Harga hasil negosiasi</span>
+            )}
           </div>
         </div>
 
@@ -144,7 +367,7 @@ export default function HalamanCheckout({ product, onBack, onNavigate, onLogout 
             {/* COD Tab */}
             <button
               type="button"
-              onClick={() => setDeliveryMethod("COD")}
+              onClick={() => handleChangeDeliveryMethod("COD")}
               className={`p-3.5 sm:p-4 rounded-xl text-left transition-all ${
                 deliveryMethod === "COD"
                   ? "border-2 border-[#2F7D5B] bg-[#F9FCFA] shadow-xs"
@@ -158,7 +381,7 @@ export default function HalamanCheckout({ product, onBack, onNavigate, onLogout 
             {/* Delivery Tab */}
             <button
               type="button"
-              onClick={() => setDeliveryMethod("Delivery")}
+              onClick={() => handleChangeDeliveryMethod("Delivery")}
               className={`p-3.5 sm:p-4 rounded-xl text-left transition-all ${
                 deliveryMethod === "Delivery"
                   ? "border-2 border-[#2F7D5B] bg-[#F9FCFA] shadow-xs"
@@ -170,33 +393,130 @@ export default function HalamanCheckout({ product, onBack, onNavigate, onLogout 
             </button>
           </div>
 
-          {/* Map Preview for Meeting Point */}
-          <div className="relative w-full h-44 sm:h-48 rounded-2xl bg-[#E8F1EC] border border-[#D5E5DC] overflow-hidden flex items-center justify-center shadow-inner mb-5">
-            <svg
-              className="absolute inset-0 w-full h-full opacity-60"
-              xmlns="http://www.w3.org/2000/svg"
-            >
-              <line x1="0" y1="35%" x2="100%" y2="65%" stroke="#C7DDD1" strokeWidth="8" />
-              <line x1="0" y1="80%" x2="100%" y2="25%" stroke="#C7DDD1" strokeWidth="6" />
-              <line x1="25%" y1="0" x2="75%" y2="100%" stroke="#D3E5DC" strokeWidth="4" />
-              <circle cx="50%" cy="50%" r="50" fill="none" stroke="#BFD7C9" strokeWidth="2" strokeDasharray="4 4" />
-            </svg>
+          {/* Pencarian Lokasi */}
+          <label className="text-xs font-bold text-[#1F2A24] block mb-1.5">
+            {isCOD ? "Lokasi titik temu" : "Alamat pengiriman"}
+          </label>
+          <div className="flex flex-col sm:flex-row gap-2 mb-2">
+            <div className="relative flex-1">
+              <input
+                type="text"
+                value={inputLokasi}
+                onChange={handleInputLokasiChange}
+                onFocus={() => {
+                  if (inputLokasi.trim().length >= 3 && !lokasiTerpilih) setPencarianAktif(true);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    handleKonfirmasiLokasi();
+                  }
+                  if (e.key === "Escape") setPencarianAktif(false);
+                }}
+                placeholder={isCOD ? "Cari tempat, contoh: Royal Plaza Surabaya" : "Cari alamat, contoh: Jl. Raya Darmo"}
+                autoComplete="off"
+                role="combobox"
+                aria-autocomplete="list"
+                aria-expanded={pencarianAktif && inputLokasi.trim().length >= 3}
+                aria-controls="checkout-rekomendasi-lokasi"
+                className="w-full h-[46px] pl-10 pr-3.5 rounded-[10px] border border-[#DCE6DF] bg-[#FBFDFB] text-xs text-[#1F2A24] focus:outline-none focus:border-[#2F7D5B] focus:bg-white focus:ring-2 focus:ring-[#2F7D5B]/20"
+              />
+              <svg className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-[#8A948E] pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M21 21l-4.35-4.35M11 18a7 7 0 100-14 7 7 0 000 14z" />
+              </svg>
 
-            <div className="relative z-10 flex flex-col items-center">
-              <div className="w-11 h-11 rounded-full bg-[#2F7D5B] text-white flex items-center justify-center shadow-lg shadow-[#2F7D5B]/35 ring-4 ring-white/80">
-                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
-                </svg>
-              </div>
+              {pencarianAktif && inputLokasi.trim().length >= 3 && (
+                <div
+                  id="checkout-rekomendasi-lokasi"
+                  role="listbox"
+                  className="absolute z-30 left-0 right-0 top-full mt-1 bg-white border border-[#E2E8F0] rounded-xl shadow-lg overflow-hidden"
+                >
+                  {sedangMencariRekomendasi && (
+                    <div className="px-4 py-3 text-xs text-[#718096] flex items-center gap-2">
+                      <span className="w-3.5 h-3.5 border-2 border-gray-300 border-t-[#2F7D5B] rounded-full animate-spin" />
+                      Mencari rekomendasi tempat...
+                    </div>
+                  )}
+                  {!sedangMencariRekomendasi && errorRekomendasi && (
+                    <div className="px-4 py-3 text-xs text-amber-700">{errorRekomendasi}</div>
+                  )}
+                  {!sedangMencariRekomendasi && !errorRekomendasi && rekomendasiLokasi.length === 0 && (
+                    <div className="px-4 py-3 text-xs text-[#718096]">
+                      Tidak ada rekomendasi. Tekan Enter untuk memakai teks yang kamu ketik.
+                    </div>
+                  )}
+                  {!sedangMencariRekomendasi &&
+                    rekomendasiLokasi.map((rekomendasi, idx) => {
+                      const nama = rekomendasi.properties.name || rekomendasi.properties.street || "Lokasi tanpa nama";
+                      const alamat = formatAlamatRekomendasi(rekomendasi.properties);
+                      return (
+                        <button
+                          key={`${rekomendasi.properties.osm_type}-${rekomendasi.properties.osm_id}-${idx}`}
+                          type="button"
+                          role="option"
+                          aria-selected={idx === 0}
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => handlePilihRekomendasi(rekomendasi)}
+                          className={`w-full px-4 py-3 flex items-start gap-3 text-left border-b border-gray-100 last:border-b-0 hover:bg-[#F3F8F5] transition-colors ${idx === 0 ? "bg-[#F9FCFA]" : ""}`}
+                        >
+                          <span className="mt-0.5 text-[#2F7D5B]">
+                            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 21s6-5.33 6-11a6 6 0 10-12 0c0 5.67 6 11 6 11z" />
+                              <circle cx="12" cy="10" r="2" strokeWidth="2" />
+                            </svg>
+                          </span>
+                          <span className="min-w-0">
+                            <span className="block text-xs font-semibold text-[#1F2A24] truncate">{nama}</span>
+                            {alamat && <span className="block text-[11px] text-[#718096] mt-0.5 truncate">{alamat}</span>}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  {!sedangMencariRekomendasi && rekomendasiLokasi.length > 0 && (
+                    <div className="px-4 py-2 bg-gray-50 text-[10px] text-gray-400 text-right">
+                      Data lokasi © OpenStreetMap contributors
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
-            <div className="absolute bottom-3.5 left-3.5 bg-white/95 backdrop-blur-sm rounded-xl px-3.5 py-2 shadow-md border border-gray-100 z-20">
+            <button
+              type="button"
+              onClick={handleGunakanLokasiSaatIni}
+              disabled={sedangMencariLokasi}
+              className="h-[46px] px-4 rounded-[10px] border border-[#2F7D5B] bg-[#EAF5EF] text-[#2F7D5B] text-xs font-bold flex items-center justify-center gap-2 hover:bg-[#2F7D5B] hover:text-white transition-colors disabled:opacity-60 disabled:cursor-wait shrink-0"
+            >
+              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <circle cx="12" cy="12" r="3" strokeWidth="2" />
+                <path strokeLinecap="round" strokeWidth="2" d="M12 2v3m0 14v3M2 12h3m14 0h3" />
+              </svg>
+              {sedangMencariLokasi ? "Mencari lokasi..." : "Gunakan lokasi saat ini"}
+            </button>
+          </div>
+
+          {pesanLokasi && (
+            <p className={`text-[11px] mb-2 ${lokasiTerpilih ? "text-[#2F7D5B]" : "text-amber-700"}`} role="status">
+              {pesanLokasi}
+            </p>
+          )}
+
+          {/* Peta */}
+          <div className="relative w-full h-52 sm:h-60 rounded-2xl bg-[#E8F1EC] border border-[#D5E5DC] overflow-hidden shadow-inner mt-3 mb-5">
+            <iframe
+              title="Peta lokasi"
+              src={mapUrl}
+              className="w-full h-full border-0"
+              loading="lazy"
+              referrerPolicy="no-referrer-when-downgrade"
+              allowFullScreen
+            />
+            <div className="absolute bottom-3.5 left-3.5 right-3.5 sm:right-auto sm:max-w-[70%] bg-white/95 backdrop-blur-sm rounded-xl px-3.5 py-2 shadow-md border border-gray-100 z-20">
               <span className="text-[11px] font-bold text-[#1F2A24] block leading-tight">
-                Tentukan titik temu
+                {isCOD ? "Titik temu" : "Alamat pengiriman"}
               </span>
-              <span className="text-[10px] text-[#718096] block">
-                {item.location || "Wonokromo"}, Surabaya
+              <span className="text-[10px] text-[#718096] block truncate">
+                {lokasiTerpilih || (isCOD ? "Belum dipilih" : "Belum diisi")}
               </span>
             </div>
           </div>
@@ -204,15 +524,19 @@ export default function HalamanCheckout({ product, onBack, onNavigate, onLogout 
           {/* Form Inputs */}
           <div className="space-y-4">
             <div>
-              <label className="text-xs font-bold text-[#1F2A24] block mb-1.5">
+              <label htmlFor="checkout-meeting-time" className="text-xs font-bold text-[#1F2A24] block mb-1.5">
                 Tanggal & waktu pertemuan
               </label>
               <input
-                type="text"
+                id="checkout-meeting-time"
+                type="datetime-local"
                 value={meetingTime}
-                onChange={(e) => setMeetingTime(e.target.value)}
-                placeholder="Pilih tanggal dan jam..."
-                className="w-full h-[46px] px-3.5 rounded-[10px] border border-[#DCE6DF] bg-[#FBFDFB] text-xs text-[#1F2A24] focus:outline-none focus:border-[#2F7D5B] focus:bg-white focus:ring-2 focus:ring-[#2F7D5B]/20"
+                min={waktuLokalSekarang()}
+                onChange={(e) => {
+                  setMeetingTime(e.target.value);
+                  setFormError("");
+                }}
+                className="w-full h-[46px] px-3.5 rounded-[10px] border border-[#DCE6DF] bg-[#FBFDFB] text-xs text-[#1F2A24] cursor-pointer focus:outline-none focus:border-[#2F7D5B] focus:bg-white focus:ring-2 focus:ring-[#2F7D5B]/20"
               />
             </div>
 
@@ -239,8 +563,8 @@ export default function HalamanCheckout({ product, onBack, onNavigate, onLogout 
 
           <div className="space-y-2.5 text-xs sm:text-[13px] text-[#516057] pb-3 border-b border-gray-100">
             <div className="flex justify-between">
-              <span>Harga barang</span>
-              <span className="font-medium text-[#1F2A24]">Rp750.000</span>
+              <span>{isDealPrice ? "Harga barang (hasil negosiasi)" : "Harga barang"}</span>
+              <span className="font-medium text-[#1F2A24]">{formatRp(rawPrice)}</span>
             </div>
             <div className="flex justify-between">
               <span>Biaya layanan</span>
@@ -264,31 +588,57 @@ export default function HalamanCheckout({ product, onBack, onNavigate, onLogout 
               <select
                 value={paymentMethod}
                 onChange={(e) => setPaymentMethod(e.target.value)}
-                className="w-full h-[46px] px-3.5 pr-10 rounded-[10px] border border-[#DCE6DF] bg-[#FBFDFB] text-xs text-[#1F2A24] font-medium appearance-none focus:outline-none focus:border-[#2F7D5B] focus:bg-white focus:ring-2 focus:ring-[#2F7D5B]/20 cursor-pointer"
+                disabled={isCOD}
+                className="w-full h-[46px] px-3.5 pr-10 rounded-[10px] border border-[#DCE6DF] bg-[#FBFDFB] text-xs text-[#1F2A24] font-medium appearance-none focus:outline-none focus:border-[#2F7D5B] focus:bg-white focus:ring-2 focus:ring-[#2F7D5B]/20 cursor-pointer disabled:cursor-not-allowed disabled:bg-[#F1F5F2] disabled:text-[#516057]"
               >
-                <option value="Transfer Bank BCA">Transfer Bank BCA</option>
-                <option value="Transfer Bank Mandiri">Transfer Bank Mandiri</option>
-                <option value="Transfer Bank BRI">Transfer Bank BRI</option>
-                <option value="QRIS">QRIS (Gopay / OVO / ShopeePay)</option>
+                {isCOD ? (
+                  <option value="COD">COD (Bayar di tempat)</option>
+                ) : (
+                  METODE_PEMBAYARAN_DELIVERY.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))
+                )}
               </select>
-              <div className="absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none text-gray-400">
-                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7" />
-                </svg>
-              </div>
+              {!isCOD && (
+                <div className="absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none text-gray-400">
+                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7" />
+                  </svg>
+                </div>
+              )}
             </div>
+            {isCOD && (
+              <p className="text-[11px] text-[#718096] mt-1.5">
+                Metode COD hanya bisa dibayar di tempat. Pilih Delivery untuk metode pembayaran lain.
+              </p>
+            )}
           </div>
 
-          {/* Escrow Trust Notice */}
+          {/* Trust Notice */}
           <div className="w-full rounded-xl p-3.5 bg-[#EBF5EF] border border-[#D2E7DA] flex items-center gap-2.5 text-xs text-[#2F7D5B] mb-5">
             <svg className="w-5 h-5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
             </svg>
-            <div>
-              <span className="font-bold block text-[#1F2A24]">Dana ditahan dengan aman</span>
-              <span className="text-[11px] text-[#516057]">Penjual menerima dana setelah barang kamu konfirmasi diterima.</span>
-            </div>
+            {isCOD ? (
+              <div>
+                <span className="font-bold block text-[#1F2A24]">Bayar langsung saat bertemu</span>
+                <span className="text-[11px] text-[#516057]">Cek kondisi barang dulu, lalu bayar langsung ke penjual di titik temu.</span>
+              </div>
+            ) : (
+              <div>
+                <span className="font-bold block text-[#1F2A24]">Dana ditahan dengan aman</span>
+                <span className="text-[11px] text-[#516057]">Penjual menerima dana setelah barang kamu konfirmasi diterima.</span>
+              </div>
+            )}
           </div>
+
+          {formError && (
+            <p className="text-xs text-red-600 font-semibold mb-3" role="alert">
+              {formError}
+            </p>
+          )}
 
           {/* Bayar Sekarang Button */}
           <button

@@ -149,6 +149,23 @@
   transition: background-color 0.15s ease;
 }
 
+/* Chat & Profil yang muncul di kiri tombol hamburger */
+.tm-nav-reveal {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  animation: tm-nav-reveal 0.2s ease-out;
+}
+
+@keyframes tm-nav-reveal {
+  from { opacity: 0; transform: translateX(12px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tm-nav-reveal { animation: none; }
+}
+
 .tm-menu-toggle:hover {
   background-color: #EAF2EC;
 }

@@ -10,7 +10,7 @@ const KONDISI_LABEL = { baru: 'Baru', bekas_baik: 'Bekas - Baik', bekas_cukup: '
 const HalamanUnggahDonasi = ({ onBack, onNavigate, recipientName, recipientType }) => {
   const [isSuccess, setIsSuccess] = useState(false);
   const [photos, setPhotos] = useState([]); // foto barang yang dipilih
-  const [penerima, setPenerima] = useState(recipientName || ''); // terisi dari kartu, boleh diubah
+  const penerima = recipientName || ''; // dikunci: berasal dari kartu yang dipilih di halaman Donasi
   const fileRef = useRef(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
@@ -61,7 +61,7 @@ const HalamanUnggahDonasi = ({ onBack, onNavigate, recipientName, recipientType 
       const owner = getCurrentSession();
 
       // Masuk ke antrean kurasi Panel Admin → Barang
-      addAdminItem({
+      await addAdminItem({
         barang: formData.namaBarang.trim(),
         pemilik: owner?.fullName || owner?.username || 'Tamu',
         pemilikId: owner?.username || null,
@@ -316,12 +316,11 @@ const HalamanUnggahDonasi = ({ onBack, onNavigate, recipientName, recipientType 
                   <input 
                     type="text" 
                     value={penerima}
-                    onChange={(e) => setPenerima(e.target.value)}
-                    placeholder="Nama penerima"
-                    required
-                    className="w-full p-3 rounded-lg border border-gray-200 focus:border-[#2F7D5B] outline-none"
+                    readOnly
+                    aria-readonly="true"
+                    className="w-full p-3 rounded-lg border border-gray-200 bg-gray-100 text-gray-600 cursor-not-allowed outline-none"
                   />
-                  <p className="text-xs text-gray-500 mt-1">Terisi otomatis dari kartu yang dipilih, boleh diubah.</p>
+                  <p className="text-xs text-gray-500 mt-1">Sesuai kartu yang kamu pilih. Untuk mengganti penerima, kembali ke halaman Donasi.</p>
                 </div>
 
                 <div>

@@ -1,7 +1,101 @@
 import React, { useState, useMemo, useEffect } from "react";
+<<<<<<< HEAD
 import api, { getImageUrl } from "./api/client";
+=======
+>>>>>>> c0074d205cd1fd99b1ba3b0985769b29c9768d4b
 import "./TradeMeHome.css";
+import { getPublishedProducts, STORE_EVENT } from "./utils/adminStore";
+import { useUnreadChatCount } from "./utils/chat";
 
+// Produk bawaan beranda. Sumber utamanya sekarang database (barang dengan kode 1..6, milik Budi);
+// daftar ini hanya cadangan bila data dari server belum pernah termuat (mis. backend mati).
+
+<<<<<<< HEAD
+=======
+const ALL_PRODUCTS = [
+  {
+    id: 1,
+    title: "Sepeda Kota Vintage",
+    category: "Jual",
+    priceText: "Rp750.000",
+    price: 750000,
+    isExchange: false,
+    location: "Wonokromo",
+    condition: "Baik",
+    image: "/images/vintage-bike.jpg",
+    catType: "Kendaraan",
+    priceRange: "> Rp500.000",
+    status: "Membuka Penawaran", // negotiable
+  },
+  {
+    id: 2,
+    title: "Meja Makan Kayu Jati",
+    category: "Tukar",
+    priceText: "Terbuka untuk ditukar",
+    price: 0,
+    isExchange: true,
+    location: "Rungkut",
+    condition: "Sangat baik",
+    image: "/images/meja-jati.jpg",
+    catType: "Furnitur",
+    priceRange: "Semua",
+  },
+  {
+    id: 3,
+    title: "Kursi Cafe Minimalis",
+    category: "Lelang",
+    priceText: "Mulai Rp280.000",
+    price: 280000,
+    isExchange: false,
+    location: "Sukolilo",
+    condition: "Baik",
+    image: "/images/kursi-cafe.jpg",
+    catType: "Furnitur",
+    priceRange: "Rp250.000 - Rp500.000",
+  },
+  {
+    id: 4,
+    title: "Kamera Analog 35mm Vintage",
+    category: "Jual",
+    priceText: "Rp450.000",
+    price: 450000,
+    isExchange: false,
+    location: "Tegalsari",
+    condition: "Baik",
+    image: "/images/hero-antique.jpg",
+    catType: "Elektronik",
+    priceRange: "Rp250.000 - Rp500.000",
+    // tidak ada status = harga tetap (tidak negotiable)
+  },
+  {
+    id: 5,
+    title: "Gitar Akustik Klasik Yamaha",
+    category: "Tukar",
+    priceText: "Terbuka untuk ditukar",
+    price: 0,
+    isExchange: true,
+    location: "Gubeng",
+    condition: "Sangat baik",
+    image: "/images/vintage-bike.jpg",
+    catType: "Musik",
+    priceRange: "Semua",
+  },
+  {
+    id: 6,
+    title: "Lampu Meja Art Deco Kuningan",
+    category: "Lelang",
+    priceText: "Mulai Rp180.000",
+    price: 180000,
+    isExchange: false,
+    location: "Genteng",
+    condition: "Baik",
+    image: "/images/kursi-cafe.jpg",
+    catType: "Dekorasi",
+    priceRange: "< Rp250.000",
+  },
+];
+
+>>>>>>> c0074d205cd1fd99b1ba3b0985769b29c9768d4b
 export default function TradeMeHome({
   onNavigate,
   currentUser,
@@ -24,6 +118,16 @@ export default function TradeMeHome({
   const [favorites, setFavorites] = useState({});
   const [activeDropdown, setActiveDropdown] = useState(null);
   const [showProfileMenu, setShowProfileMenu] = useState(false);
+  const [showSideMenu, setShowSideMenu] = useState(false);
+  const unreadChat = useUnreadChatCount(currentUser);
+
+  // Tutup menu hamburger dengan tombol Escape
+  useEffect(() => {
+    if (!showSideMenu) return undefined;
+    const onKey = (e) => e.key === "Escape" && setShowSideMenu(false);
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [showSideMenu]);
 
   // FETCH DATA DARI BACKEND SAAT KOMPONEN DIMUAT
   useEffect(() => {
@@ -90,9 +194,27 @@ export default function TradeMeHome({
     setActiveDropdown(activeDropdown === name ? null : name);
   };
 
+<<<<<<< HEAD
   // LOGIKA FILTER
   const filteredItems = useMemo(() => {
     return formattedProducts.filter((item) => {
+=======
+  // Barang unggahan yang disetujui admin; diperbarui saat admin mengubah kurasi (tab ini / tab lain)
+  const [uploadedProducts, setUploadedProducts] = useState(getPublishedProducts);
+  useEffect(() => {
+    const refresh = () => setUploadedProducts(getPublishedProducts());
+    window.addEventListener(STORE_EVENT, refresh);
+    window.addEventListener("storage", refresh);
+    return () => {
+      window.removeEventListener(STORE_EVENT, refresh);
+      window.removeEventListener("storage", refresh);
+    };
+  }, []);
+
+  const filteredItems = useMemo(() => {
+    const fromServer = uploadedProducts.some((p) => typeof p.id === "number");
+    return [...uploadedProducts, ...(fromServer ? [] : ALL_PRODUCTS)].filter((item) => {
+>>>>>>> c0074d205cd1fd99b1ba3b0985769b29c9768d4b
       // Tab filter
       if (activeTab !== "Semua" && item.category !== activeTab) {
         return false;
@@ -126,7 +248,11 @@ export default function TradeMeHome({
       return true;
     });
   }, [
+<<<<<<< HEAD
     formattedProducts,
+=======
+    uploadedProducts,
+>>>>>>> c0074d205cd1fd99b1ba3b0985769b29c9768d4b
     activeTab,
     searchQuery,
     selectedCategory,
@@ -198,6 +324,13 @@ export default function TradeMeHome({
               <span>Unggah Barang</span>
             </button>
 
+<<<<<<< HEAD
+=======
+            {/* Chat & Profil: muncul di kiri hamburger saat menu dibuka */}
+            {showSideMenu && (
+            <div id="tm-nav-menu" className="tm-nav-reveal">
+            {/* Chat with notification */}
+>>>>>>> c0074d205cd1fd99b1ba3b0985769b29c9768d4b
             <div
               className="tm-nav-link cursor-pointer"
               onClick={() => onNavigate && onNavigate("chat")}
@@ -214,7 +347,11 @@ export default function TradeMeHome({
               >
                 <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
               </svg>
-              <span className="tm-badge-notification">2</span>
+              {unreadChat > 0 && (
+                <span className="tm-badge-notification" aria-label={`${unreadChat} chat belum dibaca`}>
+                  {unreadChat > 99 ? "99+" : unreadChat}
+                </span>
+              )}
               <span className="tm-nav-text">Chat</span>
             </div>
 
@@ -290,12 +427,18 @@ export default function TradeMeHome({
                 </div>
               )}
             </div>
+            </div>
+            )}
 
             <button
-              aria-label="Menu"
+              aria-label={showSideMenu ? "Tutup menu" : "Buka menu"}
+              aria-expanded={showSideMenu}
+              aria-controls="tm-nav-menu"
               className="tm-menu-toggle"
               onClick={(e) => {
                 e.stopPropagation();
+                setShowProfileMenu(false);
+                setShowSideMenu((open) => !open);
               }}
             >
               <svg
@@ -308,7 +451,7 @@ export default function TradeMeHome({
                 strokeLinecap="round"
                 strokeLinejoin="round"
               >
-                <path d="M4 6.5h16M4 12h16M4 17.5h16" />
+                {showSideMenu ? <path d="M6 6l12 12M18 6L6 18" /> : <path d="M4 6.5h16M4 12h16M4 17.5h16" />}
               </svg>
             </button>
           </div>
@@ -732,6 +875,13 @@ export default function TradeMeHome({
                       <div className={getBadgeClass(item.category)}>
                         {item.category}
                       </div>
+<<<<<<< HEAD
+=======
+                      {item.status && (
+                        <p className="text-xs font-semibold text-[#2F7D5B] mt-1">{item.status}</p>
+                      )}
+                    </div>
+>>>>>>> c0074d205cd1fd99b1ba3b0985769b29c9768d4b
 
                       <button
                         className="tm-fav-btn"

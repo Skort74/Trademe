@@ -14,7 +14,8 @@ services:
       - "3306:3306"
     volumes:
       - mysql_data:/var/lib/mysql
-      - ./backend/database/Trademe.sql:/docker-entrypoint-initdb.d/Trademe.sql
+      # Seluruh file .sql di folder database/ dijalankan berurutan saat database pertama kali dibuat
+      - ./database:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
       timeout: 20s
@@ -35,7 +36,7 @@ services:
       DB_PASSWORD: trademe_password123
       DB_NAME: trademe
       JWT_SECRET_KEY: your-super-secret-jwt-key-change-in-production
-      JWT_ACCESS_TOKEN_MINUTES: 15
+      JWT_ACCESS_TOKEN_MINUTES: 1440  # 24 jam, agar sesi uji tidak putus di tengah jalan
       FLASK_ENV: production
     depends_on:
       db:

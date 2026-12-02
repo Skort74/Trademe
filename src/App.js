@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import TradeMeHome from "./TradeMeHome";
 import HalamanDetailLelang from "./HalamanDetailLelang";
 import HalamanLogin from "./HalamanLogin";
@@ -18,6 +18,15 @@ import {
   clearCurrentSession,
   updateCurrentUser,
 } from "./utils/auth";
+import { syncFromServer as syncStores } from "./utils/adminStore";
+import { syncConversations } from "./utils/chat";
+import { syncRegisteredUsers } from "./utils/auth";
+
+/** Ambil ulang semua data yang sudah tersambung ke backend */
+const syncFromServer = () => Promise.all([syncStores(), syncConversations(), syncRegisteredUsers()]);
+
+// Seberapa sering data barang diambil ulang dari server (perubahan dari admin/pengguna lain)
+const SYNC_MS = 5000;
 
 
 export default function App() {
@@ -28,6 +37,17 @@ export default function App() {
   const [currentUser, setCurrentUser] = useState(() => getCurrentSession());
   const [selectedProduct, setSelectedProduct] = useState(null);
   const [navParams, setNavParams] = useState({});
+
+  // Sinkron data (barang, transaksi) dari backend: saat dibuka, berkala, dan saat tab kembali aktif
+  useEffect(() => {
+    syncFromServer();
+    const interval = setInterval(syncFromServer, SYNC_MS);
+    window.addEventListener("focus", syncFromServer);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener("focus", syncFromServer);
+    };
+  }, []);
 
   // NAVIGASI HALAMAN
   const handleNavigate = (page, params = {}) => {
@@ -42,6 +62,7 @@ export default function App() {
   // LOGIN BERHASIL
   const handleLoginSuccess = (user) => {
     setCurrentUser(user);
+    syncFromServer(); // langsung muat data milik akun ini, tanpa menunggu jadwal sinkron
     if (user && user.role === "admin") {
       handleNavigate("admin");
     } else {

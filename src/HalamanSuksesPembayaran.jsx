@@ -6,6 +6,17 @@ export default function HalamanSuksesPembayaran({ product, onBack, onNavigate, o
     priceText: "Rp750.000",
   };
 
+  const isCOD = item.deliveryMethod === "COD";
+  const amountText = item.totalPaid
+    ? `Rp${Number(item.totalPaid).toLocaleString("id-ID")}`
+    : item.priceText || "Rp750.000";
+
+  // COD: belum ada pembayaran, uang diserahkan saat bertemu
+  const steps = isCOD
+    ? ["Dibuat", "Serah terima COD", "Selesai"]
+    : ["Dibuat", "Dibayar", "Dikirim", "Diterima", "Selesai"];
+  const doneCount = isCOD ? 1 : 2;
+
   return (
     <div className="min-h-screen bg-[#FBFDFB] font-plusJakartaSans text-[#1F2A24] flex flex-col justify-between">
       {/* ================= NAVBAR ================= */}
@@ -57,12 +68,20 @@ export default function HalamanSuksesPembayaran({ product, onBack, onNavigate, o
 
           {/* Heading */}
           <h1 className="text-3xl sm:text-[38px] font-bold text-[#1F2A24] tracking-tight mb-3">
-            Pembayaran berhasil
+            {isCOD ? "Pesanan berhasil dibuat" : "Pembayaran berhasil"}
           </h1>
 
           {/* Subtitle */}
           <p className="text-[#66736C] text-sm sm:text-[15px] leading-relaxed max-w-lg mx-auto mb-10">
-            Dana <span className="font-bold text-[#1F2A24]">{item.priceText || "Rp750.000"}</span> telah diamankan. Selesaikan serah terima barang untuk melanjutkan transaksi.
+            {isCOD ? (
+              <>
+                Bayar <span className="font-bold text-[#1F2A24]">{amountText}</span> langsung ke penjual saat bertemu di titik temu. Transaksi selesai setelah barang diserahkan dan uang diterima penjual.
+              </>
+            ) : (
+              <>
+                Dana <span className="font-bold text-[#1F2A24]">{amountText}</span> telah diamankan. Selesaikan serah terima barang untuk melanjutkan transaksi.
+              </>
+            )}
           </p>
 
           {/* Stepper Progress Bar */}
@@ -71,55 +90,23 @@ export default function HalamanSuksesPembayaran({ product, onBack, onNavigate, o
               {/* Connecting Line */}
               <div className="absolute left-4 right-4 top-1/2 -translate-y-1/2 h-0.5 bg-[#D5E5DC] z-0"></div>
 
-              {/* Step 1: Dibuat (Done) */}
-              <div className="relative z-10 flex flex-col items-center">
-                <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-[#2F7D5B] text-white flex items-center justify-center font-bold text-xs shadow-sm ring-4 ring-white">
-                  ✓
-                </div>
-                <span className="text-[11px] sm:text-xs font-bold text-[#2F7D5B] mt-2">
-                  Dibuat
-                </span>
-              </div>
-
-              {/* Step 2: Dibayar (Done) */}
-              <div className="relative z-10 flex flex-col items-center">
-                <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-[#2F7D5B] text-white flex items-center justify-center font-bold text-xs shadow-sm ring-4 ring-white">
-                  ✓
-                </div>
-                <span className="text-[11px] sm:text-xs font-bold text-[#2F7D5B] mt-2">
-                  Dibayar
-                </span>
-              </div>
-
-              {/* Step 3: COD (Next) */}
-              <div className="relative z-10 flex flex-col items-center">
-                <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-[#E5EAE7] text-[#718096] flex items-center justify-center font-bold text-xs ring-4 ring-white">
-                  3
-                </div>
-                <span className="text-[11px] sm:text-xs font-medium text-[#718096] mt-2">
-                  COD
-                </span>
-              </div>
-
-              {/* Step 4: Diterima */}
-              <div className="relative z-10 flex flex-col items-center">
-                <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-[#E5EAE7] text-[#718096] flex items-center justify-center font-bold text-xs ring-4 ring-white">
-                  4
-                </div>
-                <span className="text-[11px] sm:text-xs font-medium text-[#718096] mt-2">
-                  Diterima
-                </span>
-              </div>
-
-              {/* Step 5: Selesai */}
-              <div className="relative z-10 flex flex-col items-center">
-                <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-[#E5EAE7] text-[#718096] flex items-center justify-center font-bold text-xs ring-4 ring-white">
-                  5
-                </div>
-                <span className="text-[11px] sm:text-xs font-medium text-[#718096] mt-2">
-                  Selesai
-                </span>
-              </div>
+              {steps.map((label, idx) => {
+                const done = idx < doneCount;
+                return (
+                  <div key={label} className="relative z-10 flex flex-col items-center">
+                    <div
+                      className={`w-8 h-8 sm:w-9 sm:h-9 rounded-full flex items-center justify-center font-bold text-xs ring-4 ring-white ${
+                        done ? "bg-[#2F7D5B] text-white shadow-sm" : "bg-[#E5EAE7] text-[#718096]"
+                      }`}
+                    >
+                      {done ? "✓" : idx + 1}
+                    </div>
+                    <span className={`text-[11px] sm:text-xs mt-2 ${done ? "font-bold text-[#2F7D5B]" : "font-medium text-[#718096]"}`}>
+                      {label}
+                    </span>
+                  </div>
+                );
+              })}
             </div>
           </div>
 
@@ -127,7 +114,7 @@ export default function HalamanSuksesPembayaran({ product, onBack, onNavigate, o
           <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
             <button
               type="button"
-              onClick={() => onNavigate && onNavigate("home")}
+              onClick={() => onNavigate && onNavigate("profile", { section: "transactions" })}
               className="py-3.5 px-8 rounded-xl bg-[#2F7D5B] hover:bg-[#25664a] active:scale-[0.99] text-white font-bold text-sm sm:text-base shadow-md shadow-[#2F7D5B]/25 hover:shadow-lg transition-all cursor-pointer"
             >
               Lihat Riwayat Transaksi

@@ -1,4 +1,4 @@
-# TradeMe - Platform Jual-Beli & Trading Terpercaya
+# TradeMe - Platform Jual-Beli, Tukar dan Donasi #
 
 TradeMe adalah platform web sosial-ekonomi yang mempertemukan pemilik barang bekas layak pakai dengan masyarakat yang membutuhkan. Proyek ini mendukung target SDG 1: Tanpa Kemiskinan.
 

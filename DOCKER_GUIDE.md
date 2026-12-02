@@ -1,5 +1,37 @@
 # 🐳 Docker Setup Guide - TradeMe Backend
 
+## Menjalankan Aplikasi Lengkap (untuk tim)
+
+Setelah `git pull`:
+
+```bash
+docker compose up -d --build   # database + backend (localhost:5001)
+npm install                    # hanya bila package.json berubah
+npm start                      # frontend (localhost:3000)
+```
+
+Tidak perlu file `.env`: semua pengaturan backend ada di `docker-compose.yml`.
+
+### Setelah pull yang mengubah folder `database/`
+Skema hanya dibaca saat database pertama kali dibuat, jadi reset sekali:
+
+```bash
+docker compose down -v
+docker compose up -d --build
+```
+
+File di `database/` dijalankan berurutan sesuai nomor (`01_`, `02_`, ...).
+`04_akun.sql` berisi akun hasil uji (admin, budi, siti, fandi, dll.).
+
+### Bila muncul "container name ... is already in use"
+Ada container lama bernama sama dari salinan proyek lain. Hapus containernya (data di volume tetap aman):
+
+```bash
+docker rm -f trademe_db trademe_backend
+```
+
+---
+
 ## Prerequisites
 - Docker Desktop installed
 - Docker Compose installed
